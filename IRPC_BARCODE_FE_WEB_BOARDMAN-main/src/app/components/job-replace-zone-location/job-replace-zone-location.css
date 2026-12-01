@@ -38,6 +38,7 @@
   .blue-circle {
     width: 12px;
     height: 12px;
+    flex: 0 0 12px;
     border-radius: 50%;
     background-color: #1d4ed8;
     margin-right: 8px;
@@ -113,7 +114,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100vh - 710px);
+  height: max(140px, calc(100vh - 710px));
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -265,7 +266,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(100vh - 710px);
+  height: max(140px, calc(100vh - 710px));
   padding: 16px;
   font-size: 14px;
   font-weight: 500;

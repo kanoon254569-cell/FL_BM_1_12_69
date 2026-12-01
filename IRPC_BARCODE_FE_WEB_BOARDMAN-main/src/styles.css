@@ -44,6 +44,17 @@ body::-webkit-scrollbar {
   display: none;
 }
 
+@media (max-width: 1199.98px) {
+  .modal:has(.location-modal-header) .modal-content {
+    max-height: calc(100vh - 16px);
+  }
+
+  .modal:has(.location-modal-header) .modal-body {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
 html {
   overflow-y: scroll;
   scrollbar-width: none;

@@ -1378,7 +1378,7 @@
 .grade-lot-item-content {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 16px;
   padding: 16px;
   border-top: 1px solid #cbd5e1;
@@ -1390,6 +1390,23 @@
   flex: 1;
   gap: 12px;
   min-width: 0;
+  min-height: 0;
+}
+
+/*  Make both GET/PUT location cards fill their columns so the adjacent
+    cards remain the same height regardless of location type or content. */
+.grade-lot-column > app-job-plant-location,
+.grade-lot-column > app-job-auto-wh-location,
+.grade-lot-column > app-job-wh-location,
+.grade-lot-column > app-job-pre-zone-location,
+.grade-lot-column > app-job-dock-location,
+.grade-lot-column > app-job-special-zone-location,
+.grade-lot-column > app-job-replace-zone-location {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 /*  Width share of a GET / PUT column per location card type. The columns
@@ -1429,6 +1446,25 @@
 
 .grade-lot-column:has(> app-job-replace-zone-location) {
   flex: 1;
+}
+
+@media (max-width: 1199.98px) {
+  .job-detail-panels > .col-md-8,
+  .job-detail-panels > .col-md-4 {
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .job-detail-panels > .col-md-8 {
+    margin-bottom: 16px;
+  }
+
+  .grade-lot-content {
+    height: auto;
+    min-height: 260px;
+    max-height: calc(100vh - 250px);
+  }
 }
 
 /*  Manual WH GET -> Special Zone PUT (SPC01): same split as Manual WH GET

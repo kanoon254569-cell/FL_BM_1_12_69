@@ -3,6 +3,7 @@
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   position: relative;
+  container-type: inline-size;
 }
 
 .dock-location-badge {
@@ -38,6 +39,7 @@
   .blue-circle {
     width: 12px;
     height: 12px;
+    flex: 0 0 12px;
     border-radius: 50%;
     background-color: #1d4ed8;
     margin-right: 8px;
@@ -109,7 +111,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100vh - 710px);
+  height: max(140px, calc(100vh - 710px));
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -331,7 +333,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: calc(100vh - 710px);
+  height: max(140px, calc(100vh - 710px));
   padding: 16px;
   font-size: 14px;
   font-weight: 500;
@@ -364,5 +366,119 @@
   opacity: 0.6;
   box-shadow: 0 2px 8px rgba(107, 114, 128, 0.1);
   transform: none;
+}
+
+@container (max-width: 360px) {
+  .dock-location-header {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+
+  .dock-location-header-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .dock-location-header-left .blue-circle {
+    flex: 0 0 12px;
+    margin-right: 4px;
+  }
+
+  .dock-location-header-left .dock-location-text {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 30px;
+    justify-content: flex-start;
+    white-space: nowrap;
+    font-size: 15px;
+    padding-right: 0;
+  }
+
+  .dock-location-header-left .qty-text,
+  .dock-location-header-left .full-qty {
+    flex: 1 1 100%;
+    margin-left: 0;
+    padding-left: 16px;
+  }
+
+  .dock-location-header-right button {
+    padding: 6px 10px;
+  }
+
+  .dock-location-item-left .dock-location-icon {
+    padding: 10px;
+  }
+
+  .dock-location-item-left-content {
+    margin-right: 8px;
+    padding: 8px;
+  }
+
+  .dock-location-item-left-content .dock-location-details,
+  .dock-location-item-left-content .pallet-progress {
+    margin-left: 8px;
+  }
+
+  .dock-location-title-row {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .dock-location-name {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+  }
+
+  .dock-location-stats {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 4px;
+  }
+
+  .dock-location-item-left-content .stat-pill {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dock-location-item-left-content .stat-pill .stat-pill-value {
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+
+  .dock-location-item-left-content .pallet-progress {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dock-location-item-left-content .pallet-progress .pallet-bar {
+    flex: 1 1 50px;
+    min-width: 50px;
+  }
+
+  .dock-location-item-left-content .pallet-progress .pallet-progress-qty {
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  .dock-location-item-right {
+    padding-left: 2px;
+  }
+
+  .dock-location-item-right button {
+    padding: 6px;
+    margin-right: 4px;
+  }
+
+  .dock-location-item-right img {
+    width: 20px;
+  }
 }
 
