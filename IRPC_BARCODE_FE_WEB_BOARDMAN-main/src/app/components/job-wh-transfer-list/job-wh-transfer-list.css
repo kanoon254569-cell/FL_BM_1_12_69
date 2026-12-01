@@ -1,0 +1,36 @@
+/*  Wrapper for <app-empty-state> -- same height as .job-list-container so
+    the pane doesn't jump between empty and filled. */
+.transfer-wh-empty-state {
+  height: calc(100vh - 390px);
+  min-height: 360px;
+}
+
+@media (max-width: 1200px), (max-height: 820px) {
+  .transfer-wh-empty-state {
+    height: auto;
+    min-height: 220px;
+  }
+}
+
+/*  Keep "IT-TW-20260005" on one line -- in the 18%-wide .system-info next to
+    the status badge it otherwise breaks at the hyphen. */
+.system-header .data-no .system-no {
+  white-space: nowrap;
+}
+
+.location .location-detail span {
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+
+/* WH Transfer job icon: sky blue so TW stands apart from inbound (green), outbound (red) and internal transfer (violet). */
+.job-icon.job-icon-wh-transfer {
+  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+  border: 1px solid #bae6fd;
+}
+
+.job-icon .text-topic-wh-transfer {
+  font-size: 24px;
+  font-weight: 600;
+  color: #0284c7;
+}
