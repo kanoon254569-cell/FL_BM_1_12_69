@@ -248,3 +248,189 @@ html::-webkit-scrollbar {
   max-width: none;
   white-space: nowrap;
 }
+
+/*  Keep every GET/PUT location card the same minimum height. Most location
+    types do not set one, so their empty state collapses compared with WH. */
+.wh-location-content,
+.no-data-wh-location,
+.src-location-content,
+.no-data-src-location,
+.dock-location-content,
+.no-data-dock-location,
+.pre-zone-location-content,
+.no-data-pre-zone-location,
+.special-zone-location-content,
+.no-data-special-zone-location,
+.replace-zone-location-content,
+.no-data-replace-zone-location {
+  min-height: 220px !important;
+  box-sizing: border-box;
+}
+
+.wh-location,
+.src-location,
+.dock-location,
+.pre-zone-location,
+.special-zone-location,
+.replace-zone-location {
+  container-name: location-card;
+  container-type: inline-size;
+}
+
+@media (max-width: 1100px) {
+  .wh-location-content,
+  .no-data-wh-location,
+  .src-location-content,
+  .no-data-src-location,
+  .dock-location-content,
+  .no-data-dock-location,
+  .pre-zone-location-content,
+  .no-data-pre-zone-location,
+  .special-zone-location-content,
+  .no-data-special-zone-location,
+  .replace-zone-location-content,
+  .no-data-replace-zone-location {
+    height: auto !important;
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+
+  .wh-location-header,
+  .src-location-header,
+  .dock-location-header,
+  .pre-zone-location-header,
+  .special-zone-location-header,
+  .replace-zone-location-header {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+  }
+
+  .wh-location-header-left,
+  .src-location-header-left,
+  .dock-location-header-left,
+  .pre-zone-location-header-left,
+  .special-zone-location-header-left,
+  .replace-zone-location-header-left {
+    display: flex !important;
+    flex: 1 1 150px !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px 8px !important;
+    min-width: 0 !important;
+  }
+
+  .wh-location-header-left .blue-circle,
+  .src-location-header-left .green-circle,
+  .dock-location-header-left .blue-circle,
+  .pre-zone-location-header-left .blue-circle,
+  .special-zone-location-header-left .blue-circle,
+  .replace-zone-location-header-left .blue-circle {
+    flex: 0 0 12px !important;
+    width: 12px !important;
+    height: 12px !important;
+    margin: 0 !important;
+    align-self: center;
+  }
+
+  .wh-location-text,
+  .src-location-text,
+  .dock-location-text,
+  .pre-zone-location-text,
+  .special-zone-location-text,
+  .replace-zone-location-text {
+    display: inline-flex !important;
+    align-items: center !important;
+    height: auto !important;
+    min-height: 32px;
+    padding-right: 0 !important;
+    border-right: 0 !important;
+    line-height: 1.35;
+    white-space: normal;
+  }
+
+  .wh-location-header-left .qty-text,
+  .dock-location-header-left .qty-text,
+  .pre-zone-location-header-left .qty-text,
+  .special-zone-location-header-left .qty-text,
+  .replace-zone-location-header-left .qty-text {
+    max-width: 100%;
+    margin: 0 !important;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #fef2f2;
+    line-height: 1.35;
+    white-space: normal;
+  }
+
+  .wh-location-header-left .qty-text.full-qty,
+  .dock-location-header-left .qty-text.full-qty,
+  .pre-zone-location-header-left .qty-text.full-qty,
+  .special-zone-location-header-left .qty-text.full-qty,
+  .replace-zone-location-header-left .qty-text.full-qty {
+    background: #f0fdf4;
+  }
+
+  .wh-location-header-right,
+  .src-location-header-right,
+  .dock-location-header-right,
+  .pre-zone-location-header-right,
+  .special-zone-location-header-right,
+  .replace-zone-location-header-right {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  .wh-location-header-right button,
+  .src-location-header-right button,
+  .dock-location-header-right button,
+  .pre-zone-location-header-right button,
+  .special-zone-location-header-right button,
+  .replace-zone-location-header-right button {
+    min-height: 40px;
+    white-space: nowrap;
+  }
+}
+
+@container location-card (max-width: 420px) {
+  .wh-location-header,
+  .src-location-header,
+  .dock-location-header,
+  .pre-zone-location-header,
+  .special-zone-location-header,
+  .replace-zone-location-header {
+    min-height: 90px !important;
+    box-sizing: border-box;
+  }
+
+  .wh-location-header-left,
+  .src-location-header-left,
+  .dock-location-header-left,
+  .pre-zone-location-header-left,
+  .special-zone-location-header-left,
+  .replace-zone-location-header-left {
+    flex-wrap: wrap !important;
+    align-content: center;
+  }
+
+  .wh-location-text,
+  .src-location-text,
+  .dock-location-text,
+  .pre-zone-location-text,
+  .special-zone-location-text,
+  .replace-zone-location-text {
+    white-space: nowrap !important;
+  }
+
+  .wh-location-header-left .qty-text,
+  .dock-location-header-left .qty-text,
+  .pre-zone-location-header-left .qty-text,
+  .special-zone-location-header-left .qty-text,
+  .replace-zone-location-header-left .qty-text {
+    flex: 0 0 calc(100% - 20px) !important;
+    margin-left: 20px !important;
+  }
+}
