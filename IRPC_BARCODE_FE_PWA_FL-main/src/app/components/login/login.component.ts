@@ -224,9 +224,8 @@ export class LoginComponent implements OnInit, AfterViewInit, OnDestroy {
     //  ผ่านเช็คสิทธิ์แล้ว ค่อยเก็บ access token + ข้อมูล user ไว้ที่ session
     sessionStorage.setItem('_ACCESS_TOKEN', res.token);
     sessionStorage.setItem('_USER_INFO', JSON.stringify(userInfo));
-    //  เริ่มนับ auto-logout ใหม่ทุกครั้งที่ login -> ล้างเวลา Get/Put ล่าสุด + ตัวนับของรอบก่อนที่ไม่ได้กด logout (เข้าหน้านี้
-    //  ด้วยปุ่ม back/เปลี่ยนคนขับ) ไม่งั้นนับต่อจากรอบก่อน หลุดทั้งที่เพิ่ง login ไม่นาน header เริ่มนับใหม่จากตอนนี้เอง
-    this.autoLogout.stop();
+    //  เริ่ม session auto-logout ใหม่ทันทีหลัง login สำเร็จ โดยไม่ใช้เวลา Get/Put จาก session ก่อนหน้า
+    this.autoLogout.startNewSession();
     localStorage.setItem('userId', userInfo.userId ?? userInfo.id ?? '');
     //  ล้างโหมดสแกนที่ user ก่อนหน้าสลับไว้ -> หน้า Pallet Management กลับไปใช้ค่าเริ่มต้นตาม department (PLBG = กล้อง)
     sessionStorage.removeItem('_PM_CAMERA_MODE');
