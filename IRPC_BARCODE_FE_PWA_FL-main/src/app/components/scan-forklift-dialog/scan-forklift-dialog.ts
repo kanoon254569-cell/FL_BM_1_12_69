@@ -46,12 +46,6 @@ export class ScanForkliftDialog implements AfterViewInit {
     this._isScanning = false;
   }
 
-  @HostListener('window:focus')
-  onWindowFocus(): void {
-    if (this._isManualInputMode || this._status !== 'idle') return;
-    this.onClickScanButton();
-  }
-
   onClickScanButton(): void {
     this._isScanning = true;
     this.focusScannerInput();
@@ -111,7 +105,7 @@ export class ScanForkliftDialog implements AfterViewInit {
     this._status = 'error';
     setTimeout(() => {
       this._status = 'idle';
-      if (!this._isManualInputMode) this.onClickScanButton();
+      this.focusScannerInput();
     }, 1500);
   }
 

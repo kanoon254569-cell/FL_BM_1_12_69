@@ -108,8 +108,7 @@ export interface CurrentScanGroup {
   lastScanAt: number;
 }
 
-//  รายการ Pallet ของ Session ปัจจุบัน ใช้ประกอบการคำนวณโควต้า/ตรวจสอบ Pallet ซ้ำ
-//  outboundVerificationPallets คือพาเลทที่สแกนครบแล้วแต่ยังรอ API ตรวจสอบอยู่
+//  รายการ Pallet ทั้ง 3 สถานะของ Session ปัจจุบัน ใช้ประกอบการคำนวณโควต้า/ตรวจสอบ Pallet ซ้ำ
 export interface SessionPalletLists {
   palletToPlaceList: PalletToPlaceItem[];
   palletsAwaitingSourceLocation: PalletToPlaceItem[];

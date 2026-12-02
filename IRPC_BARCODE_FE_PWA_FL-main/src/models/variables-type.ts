@@ -5,6 +5,13 @@ export interface ResponseStandard {
   result: any;
 }
 
+//  GET master/me/permission -- permission_key ที่ role ของ user ได้ ('Y') เช่น ["pwa.pallet_management", "operation.tablet_pwa"]
+export interface ResponseMyPermission {
+  status: string;
+  message: string;
+  data: string[];
+}
+
 /*------------------ Broken Bag List ---------------------*/
 //  Contract ของ api/v1/Process/broken-bag (BrokenBagController) — พอร์ตเฉพาะส่วน
 //  list + create ที่หน้า report-broken-bag ของ FL ใช้ จากโปรเจกต์

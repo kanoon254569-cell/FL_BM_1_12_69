@@ -93,9 +93,9 @@
                     <button type="button" class="scan-qr-button" [class.scanning]="_isScanning"
                         (click)="onClickScanButton()">
                         <img src="assets/images/qr-code.png" alt="qr-code-icon">
-                        {{ _isSpecialJob && _specialActiveSeq !== null ? ('กดเพื่อสแกนพาเลท #' + _specialActiveSeq)
+                        {{ _isSpecialJob && _specialActiveSeq !== null ? ('กำลังสแกนพาเลท #' + _specialActiveSeq)
                         : _isSpecialJob && !_isAutoSpecialJob ? 'กรุณาเลือกพาเลทก่อน'
-                        : 'กรุณากดปุ่มเพื่อสแกน' }}
+                        : (_isScanning ? 'กำลังสแกน...' : 'กรุณากดปุ่มเพื่อสแกน') }}
                     </button>
 
                     <button type="button" class="clear-check-button" (click)="onClickClearCheckList()"
@@ -549,7 +549,7 @@
                     <button type="button" class="special-bag-scan-button" *ngIf="!_isSpecialManualInputMode"
                         [class.scanning]="_isSpecialBagScanning" (click)="onClickSpecialBagScanButton()">
                         <img src="assets/images/qr-code.png" alt="qr-code-icon">
-                        กดเพื่อสแกนถุงเพิ่ม
+                        {{ _isSpecialBagScanning ? 'กำลังสแกน...' : 'กดเพื่อสแกนถุงเพิ่ม' }}
                     </button>
 
                     <div class="special-manual-input-row" *ngIf="_isSpecialManualInputMode">

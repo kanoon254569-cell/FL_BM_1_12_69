@@ -76,6 +76,14 @@ export class CrudService {
     );
   }
 
+  /*------------------ Master ---------------------*/
+  GetMyPermission(): Observable<Type.ResponseMyPermission> {
+    return this.httpClient.get<Type.ResponseMyPermission>(
+      `${this.masterUrl}me/permission`,
+      { headers: this.getAuthHeaders() }
+    );
+  }
+
   /*------------------ Process CB ---------------------*/
   GetProcessCbJobStatus(userType?: string): Observable<Type.ResponseProcessCbJobStatus> {
     const query = userType ? `?userType=${userType}` : '';

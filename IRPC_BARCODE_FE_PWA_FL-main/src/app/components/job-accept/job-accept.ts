@@ -457,16 +457,16 @@ export class JobAccept implements OnDestroy {
     return statusName.includes('complete') || statusName.includes('completed') || statusName.includes('finished') || statusName.includes('เสร็จ');
   }
 
+  //  สร้างรายการ Grade/Lot สำหรับแสดงในการ์ด
+  //  หมายเหตุ: ถ้า item ใด lot_no เป็นค่าว่าง (null) และมี addon_lot จาก from_locations (รองรับทั้ง string ค่าเดียว
+  //  แบบเดิม และ array ของ {lot, qty} แบบใหม่ที่ 1 location มีได้หลาย Lot) -> แยกเป็นคนละ Grade/Lot คนละบรรทัด
+  //  ถ้ามี Lot รวมทั้ง item แค่ 1 ค่า -> ใช้แทน lot_no บรรทัดเดียว ไม่ต้องแยก
   isGradeLotComplete(item: { complete_pallet?: unknown; total_pallet?: unknown }): boolean {
     const complete = Number(item.complete_pallet);
     const total = Number(item.total_pallet);
     return Number.isFinite(complete) && Number.isFinite(total) && total > 0 && complete >= total;
   }
 
-  //  สร้างรายการ Grade/Lot สำหรับแสดงในการ์ด
-  //  หมายเหตุ: ถ้า item ใด lot_no เป็นค่าว่าง (null) และมี addon_lot จาก from_locations (รองรับทั้ง string ค่าเดียว
-  //  แบบเดิม และ array ของ {lot, qty} แบบใหม่ที่ 1 location มีได้หลาย Lot) -> แยกเป็นคนละ Grade/Lot คนละบรรทัด
-  //  ถ้ามี Lot รวมทั้ง item แค่ 1 ค่า -> ใช้แทน lot_no บรรทัดเดียว ไม่ต้องแยก
   private buildJobGradeLot(items: Type.gradeLot[] | undefined, completePallets?: any[]): any[] {
     if (!items || items.length === 0) {
       return [];
@@ -537,12 +537,13 @@ export class JobAccept implements OnDestroy {
         const completeSplit = this.scanLogic.splitCountByWeight(loc.complete_qty ?? 0, rows.map((r) => r.weight));
 
         rows.forEach((row, index) => {
+          const totalQty = this.gradeLotTotalQty(row.weight, row.weight || item.total_qty || item.qty);
           result.push({
             documentJob: `${item.grade ?? '-'} ${row.lot} ${row.weight || item.qty || ''}`.trim(),
             complete_pallet: useCompletedPool
-              ? this.takeCompletedGradeLotQty(completedPool, item, row.lot, row.weight)
+              ? this.takeCompletedGradeLotQty(completedPool, item, row.lot, totalQty)
               : completeSplit[index] ?? 0,
-            total_pallet: row.weight,
+            total_pallet: totalQty,
           });
         });
       });
@@ -838,7 +839,7 @@ export class JobAccept implements OnDestroy {
         element: '.job-grade-lot',
         popover: {
           title: 'รายการสินค้า',
-          description: 'แสดง grade/lot ของสินค้าในงานนี้เรียงลงมาทุกรายการ '
+          description: 'แสดง grade/lot ของสินค้าในงานนี้ สูงสุด 2 รายการแรกเท่านั้น (ถ้ามีมากกว่านั้นต้องกด "แสดงรายการ" ดูครบๆ) '
             + 'มีเครื่องหมายถูกสีเขียวต่อท้าย ถ้ารายการนั้นทำครบจำนวนแล้ว',
         },
       },
@@ -853,7 +854,7 @@ export class JobAccept implements OnDestroy {
         element: '.btn-show-list',
         popover: {
           title: 'แสดงรายการ',
-          description: 'กดปุ่มนี้เพื่อเปิดดูรายละเอียดรายการสินค้าของงาน',
+          description: 'การ์ดจะโชว์แค่ 2 รายการสินค้าแรกของงานเท่านั้น ถ้างานนี้มีหลาย grade/lot กดปุ่มนี้เพื่อดูรายการสินค้าทั้งหมดของงานแบบเต็มๆ',
         },
       },
       ...jobStepSteps,

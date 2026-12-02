@@ -53,17 +53,17 @@ describe('JobAccept', () => {
       ],
     } as any);
 
-    expect(jobCard.getLocation).toBe('A01, A02, +1 more');
-    expect(jobCard.putLocation).toBe('B01, B02, +1 more');
+    expect(jobCard.getLocation).toEqual(['A01', 'A02', '+1 more']);
+    expect(jobCard.putLocation).toEqual(['B01', 'B02', '+1 more']);
   });
 
-  it('marks a grade/lot green only when its completed quantity reaches its total', () => {
+  it('marks a grade/lot complete only when completed quantity reaches its total', () => {
     expect(component.isGradeLotComplete({ complete_pallet: '9000', total_pallet: '15000' })).toBe(false);
     expect(component.isGradeLotComplete({ complete_pallet: '2000', total_pallet: '2000' })).toBe(true);
     expect(component.isGradeLotComplete({ complete_pallet: '0', total_pallet: '0' })).toBe(false);
   });
 
-  it('uses completed pallet records per grade/lot instead of the repeated item-level total', () => {
+  it('maps completed pallet quantities to their matching grade and lot', () => {
     const jobCard = component.mapJobCard({
       id: 1,
       type_name: 'Request',

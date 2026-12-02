@@ -80,8 +80,8 @@
                 <!-- ถุงบน Dummy ที่เบิกจากพาเลท Manual (ไม่มี QR ข้างถุง) จัดการรายถุงไม่ได้ (ดู _isSelectedBagLocked) -->
                 <button class="action-btn bg-yellow" [disabled]="!_bagData().id || _isSelectedBagLocked()" (click)="openEditBagModal()"><mat-icon>edit</mat-icon> แก้ไข</button>
                 <button class="action-btn bg-purple" [disabled]="!_bagData().id || _isSelectedBagLocked()" (click)="openReplaceModal()"><mat-icon>swap_horiz</mat-icon> สลับ</button>
-                <button class="action-btn bg-orange" [disabled]="!_bagData().id || _isSelectedBagLocked()" (click)="onRejectBag()"><mat-icon>block</mat-icon> ดีดออก</button>
-                <button class="action-btn bg-red" [disabled]="!_bagData().id || _isSelectedBagLocked()" (click)="onRemoveBag()"><mat-icon>delete</mat-icon> ดึงออก</button>
+                <button class="action-btn bg-orange" [disabled]="!_bagData().id || _isSelectedBagLocked()" (click)="onRejectBag()"><mat-icon>block</mat-icon> Reject</button>
+                <button class="action-btn bg-red" [disabled]="!_bagData().id || _isSelectedBagLocked()" (click)="onRemoveBag()"><mat-icon>delete</mat-icon> ดึงถุงออก</button>
               </div>
             </ng-template>
           </div>
@@ -113,7 +113,7 @@
               <div class="scan-actions" *ngIf="!_isManualInputMode()">
                 <button type="button" class="scan-qr-button" *ngIf="!_isCameraMode()" [class.scanning]="_isScanning()" (click)="onMainScanButton()">
                   <img src="assets/images/qr-code.png" alt="qr-code-icon">
-                  กรุณากดปุ่มเพื่อสแกน
+                  {{ _isScanning() ? 'กำลังสแกน...' : 'กรุณากดปุ่มเพื่อสแกน' }}
                 </button>
                 <button type="button" class="scan-qr-button camera-mode" *ngIf="_isCameraMode()" (click)="onMainScanButton()">
                   <mat-icon>photo_camera</mat-icon>
@@ -227,7 +227,7 @@
             <div class="replace-col-title">ถุงใหม่</div>
             <button type="button" class="scan-qr-button add-scan-btn replace-scan-btn" *ngIf="!_isCameraMode()" [class.scanning]="_isReplaceScanning()" (click)="onReplaceScanButton()">
               <img src="assets/images/qr-code.png" alt="qr-code-icon">
-              แตะเพื่อสแกนถุงใหม่
+              {{ _isReplaceScanning() ? 'พร้อมสแกนถุงใหม่...' : 'แตะเพื่อสแกนถุงใหม่' }}
             </button>
             <button type="button" class="scan-qr-button add-scan-btn replace-scan-btn camera-mode" *ngIf="_isCameraMode()" (click)="onReplaceScanButton()">
               <mat-icon>photo_camera</mat-icon>
@@ -344,7 +344,7 @@
           <button type="button" class="scan-qr-button add-scan-btn" *ngIf="!_isCameraMode()" [class.scanning]="_isAddScanning()"
                   [disabled]="_isAddFull()" (click)="onAddScanButton()">
             <img src="assets/images/qr-code.png" alt="qr-code-icon">
-            {{ _isAddFull() ? 'พาเลทเต็มแล้ว (ครบ Pallet Ratio)' : 'แตะเพื่อสแกนถุงต่อ' }}
+            {{ _isAddFull() ? 'พาเลทเต็มแล้ว (ครบ Pallet Ratio)' : (_isAddScanning() ? 'พร้อมสแกนถุงถัดไป...' : 'แตะเพื่อสแกนถุงต่อ') }}
           </button>
           <button type="button" class="scan-qr-button add-scan-btn camera-mode" *ngIf="_isCameraMode()"
                   [disabled]="_isAddFull()" (click)="onAddScanButton()">

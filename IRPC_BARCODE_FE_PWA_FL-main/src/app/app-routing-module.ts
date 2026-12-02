@@ -15,16 +15,22 @@ import { PalletManagement } from './components/pallet-management/pallet-manageme
 import { LoadingTruck } from './components/loading-truck/loading-truck';
 import { LoadToTruck } from './components/load-to-truck/load-to-truck';
 
+//  Guards
+import { permissionGuard } from './guards/permission.guard';
+import { PWA_MENU_PERMISSIONS } from '../models/pwa-menu-permission';
+
 const routes: Routes = [
   { path: '', component: LoginComponent },
   { path: 'warehouse-select', component: WarehouseSelect },
   { path: 'system-menu', component: SystemMenu },
-  { path: 'job-accept', component: JobAccept },
+  //  สิทธิ์แยกของ PWA (role-list > On Tablet PWA > งาน) ไม่ใช่ Module Permissions ของ WEB
+  { path: 'job-accept', component: JobAccept, canActivate: [permissionGuard(PWA_MENU_PERMISSIONS.job)] },
   { path: 'scan-pallet-GET', component: ScanPalletGetComponent },
   { path: 'scan-pallet', component: ScanPallet },
   { path: 'report-broken-bag', component: ReportBrokenBag },
   { path: 'scan-location-info', component: ScanLocationInfoComponent },
-  { path: 'pallet-management', component: PalletManagement },
+  //  สิทธิ์แยกของ PWA (role-list > On Tablet PWA > Pallet Management) ไม่ใช่ data.pallet_management ของ WEB
+  { path: 'pallet-management', component: PalletManagement, canActivate: [permissionGuard(PWA_MENU_PERMISSIONS.palletManagement)] },
   { path: 'loading-truck', component: LoadingTruck },
   { path: 'load-to-truck', component: LoadToTruck }
 ];

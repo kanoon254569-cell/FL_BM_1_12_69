@@ -1,11 +1,11 @@
-import { Component, OnInit, OnDestroy, inject, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import Swal from 'sweetalert2';
 import { driver, DriveStep } from 'driver.js';
 import { LoadingService } from '../../service/loading.service';
 import { CrudService } from '../../service/crud.service';
 import { TourService } from '../../service/tour.service';
-import * as Type from '../../../models/variables-type';
+import { PWA_MENU_PERMISSIONS, PwaMenuKey, hasAnyPermission } from '../../../models/pwa-menu-permission';
 
 @Component({
   selector: 'app-system-menu',
@@ -27,10 +27,17 @@ export class SystemMenu implements OnInit, OnDestroy {
     sessionStorage.getItem('_SELECTED_WAREHOUSE') || 'None'
   );
 
-  //  Permission ที่ decode มาจาก JWT ตอน login (เก็บไว้ที่ sessionStorage '_USER_INFO')
-  private readonly userPermission = this.loadUserPermission();
+  //  permission_key ที่ role ของ user ได้ อ่านสดจาก GET master/me/permission (ไม่ใช้ flag ใน JWT แล้ว:
+  //  JWT ไม่มี key ใหม่อย่าง pwa.pallet_management และชื่อ flag ไม่ตรงกับ role-list)
+  //  การ์ดไหนใช้ key อะไร -> PWA_MENU_PERMISSIONS (ตรงกับ modal แก้ไขบทบาทใน Boardman)
+  //  ก่อนโหลดเสร็จ / โหลดไม่สำเร็จ = ไม่มีสิทธิ์
+  private readonly grantedKeys = signal<ReadonlySet<string>>(new Set());
 
-  protected readonly menuItems = [
+  private can(menu: PwaMenuKey): boolean {
+    return hasAnyPermission(this.grantedKeys(), PWA_MENU_PERMISSIONS[menu]);
+  }
+
+  protected readonly menuItems = computed(() => [
     {
       title: 'Job',
       //  label = ข้อความที่โชว์จริงบนปุ่ม (ภาษาไทย) ส่วน title เดิมคงไว้เป็น key ที่ onSelectMenu() ใช้เทียบ/routing
@@ -39,14 +46,14 @@ export class SystemMenu implements OnInit, OnDestroy {
       description: 'ดูแลและจัดการงานที่ได้รับ',
       icon: 'assets/images/Jobs.png',
       //  ครอบคลุมทุก job type ที่หน้า Job จัดการ -> มีสิทธิ์อย่างใดอย่างหนึ่งก็เข้าได้
-      isAvailable: this.hasAnyPermission(['transferSlip', 'putAway', 'picking', 'shipmentDelivery', 'requestOther', 'specialPackage']),
+      isAvailable: this.can('job'),
     },
     {
       title: 'Pallet Management',
       label: 'จัดการ Pallet',
       description: 'ตรวจสอบและจัดการ Pallet',
       icon: 'assets/images/PalletManagement.png',
-      isAvailable: this.hasPermission('palletManagement'),
+      isAvailable: this.can('palletManagement'),
     },
     {
       title: 'Scan Location Info',
@@ -54,40 +61,27 @@ export class SystemMenu implements OnInit, OnDestroy {
       description: 'สแกนเพื่อดูข้อมูล Location',
       icon: 'assets/images/ScanLocationInfo.png',
       //  ครอบคลุมทั้งโหมด Truck และ Location ในหน้านี้ -> มีสิทธิ์อย่างใดอย่างหนึ่งก็เข้าได้
-      isAvailable: this.hasAnyPermission(['truckInfo', 'locationInfo']),
+      isAvailable: this.can('scanLocationInfo'),
     },
     {
       title: 'Report Broken Bag',
       label: 'แจ้งถุงแตก',
       description: 'แจ้งถุงแตก',
       icon: 'assets/images/ReportBrokenBag.png',
-      isAvailable: this.hasPermission('breakageReplacement'),
+      isAvailable: this.can('reportBrokenBag'),
     }
-  ];
-
-  //  โหลด permission จาก session (เก็บไว้ตอน login ใน login.component.ts)
-  private loadUserPermission(): Type.JwtPermission | null {
-    try {
-      const raw = sessionStorage.getItem('_USER_INFO');
-      if (!raw) return null;
-      const userInfo: Type.UserSessionInfo = JSON.parse(raw);
-      return userInfo?.permission ?? null;
-    } catch (err) {
-      console.error('ไม่สามารถอ่านข้อมูล user permission จาก session ได้:', err);
-      return null;
-    }
-  }
-
-  private hasPermission(key: keyof Type.JwtPermission): boolean {
-    return this.userPermission?.[key] === 'Y';
-  }
-
-  private hasAnyPermission(keys: (keyof Type.JwtPermission)[]): boolean {
-    return keys.some((key) => this.hasPermission(key));
-  }
+  ]);
 
   ngOnInit(): void {
     this.tourService.register(() => this.startTour());
+    this.loadLivePermission();
+  }
+
+  private loadLivePermission(): void {
+    this.crudService.GetMyPermission().subscribe({
+      next: (res) => this.grantedKeys.set(new Set(res?.data ?? [])),
+      error: (err) => console.error('ไม่สามารถโหลด permission (me/permission) ได้:', err),
+    });
   }
 
   ngOnDestroy(): void {
@@ -132,13 +126,12 @@ export class SystemMenu implements OnInit, OnDestroy {
   }
 
   onSelectMenu(menuTitle: string) {
-    const selectedMenu = this.menuItems.find((item) => item.title === menuTitle);
+    const selectedMenu = this.menuItems().find((item) => item.title === menuTitle);
 
     if (!selectedMenu?.isAvailable) {
       Swal.fire({
         icon: 'info',
-        title: 'ไม่สามารถใช้งานได้',
-        text: `Function ${menuTitle} ยังไม่เปิดให้บริการ หรือบัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน`,
+        title: 'บัญชีนี้ไม่มีสิทธิ์เข้าใช้งาน',
         confirmButtonText: 'ตกลง',
       });
       return;

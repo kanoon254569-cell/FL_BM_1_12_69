@@ -156,11 +156,6 @@ export class LoadingTruck implements OnInit, AfterViewInit {
     this.focusScannerInput();
   }
 
-  @HostListener('window:focus')
-  onWindowFocus(): void {
-    this.onClickScanButton();
-  }
-
   //  Handle barcode scanner input on Enter key
   onScannerEnter(): void {
     const code = this._scannerValue.trim();

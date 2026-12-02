@@ -23,12 +23,14 @@ class DdMmYyyyDateAdapter extends NativeDateAdapter {
 
 //  ถุงที่สแกน/กรอกใน modal "เพิ่มแจ้งเปลี่ยนถุงแตก" — qty เป็น 'None' จนกว่าจะใส่จำนวน
 //  bag: จำนวนถุงจริงจาก damage_bags (ใช้แสดงผลในรายการ job list เท่านั้น — undefined ตอนสแกนใน modal เพิ่มถุง)
+//  jumboKg: เฉพาะแถว Jumbo Bag ที่สแกนใน modal = น้ำหนักต่อใบจาก QR ส่วนที่ 6 (จำนวนถุงยังกรอกเองเหมือนถุงเล็ก)
 interface ScannedBag {
   id: number;
   grade: string;
   lot: string;
   qty: number | 'None';
   bag?: number;
+  jumboKg?: number;
 }
 
 //  View-model 1 ใบงาน — map มาจาก ResultProcessBrokenBagListData ของ backend
@@ -76,6 +78,27 @@ interface LoadToTruckBag {
   grade: string;
   lot: string;
   code: string;
+  jumbo?: boolean;   //  Jumbo Bag -> Get ทั้งใบ (modeId 1) แยกกลุ่มของตัวเอง ไม่รวมกับใบอื่น
+}
+
+//  โค้ดถุงที่หน้านี้รับ: ถุงเล็ก (5/6 ส่วน) หรือ Jumbo Bag (7 ส่วน) -> jumboKg มีค่าเฉพาะ Jumbo (น้ำหนักฝังมาในโค้ด)
+interface BagCode {
+  grade: string;
+  lot: string;
+  palletId: string;
+  jumboKg?: number;
+}
+
+//  ponytail: ใบแจ้งไม่มีช่องบอกประเภทถุง (ตกลงกันว่าไม่แก้ BE) -> ตอนแจ้ง Jumbo ส่งน้ำหนักจริงจาก QR ไปใน qty ส่วนถุงเล็กส่ง 0
+//  แล้วตัดสินประเภทใบจากน้ำหนักเฉลี่ยต่อถุง (ถุงเล็ก ~25 กก. ต่อให้มีเครื่องชั่งในอนาคตก็ยังต่ำกว่าเส้นนี้มาก) ดู isJumboReport
+//  ถ้า BE เพิ่มช่องประเภทถุงเมื่อไหร่ เปลี่ยน isJumboReport ไปอ่านช่องนั้นแทนจุดเดียว
+const JUMBO_MIN_KG_PER_BAG = 100;
+
+//  ใบแจ้งนี้เป็น Jumbo Bag ไหม -> จากน้ำหนักเฉลี่ยต่อถุงของยอดที่แจ้งไว้ (reported_items: qty = กก., bag = จำนวนถุง)
+export function isJumboReport(bags: { qty: number | 'None'; bag?: number }[]): boolean {
+  const totalBags = bags.reduce((sum, b) => sum + (b.bag ?? 0), 0);
+  const totalKg = bags.reduce((sum, b) => sum + (typeof b.qty === 'number' ? b.qty : 0), 0);
+  return totalBags > 0 && totalKg / totalBags >= JUMBO_MIN_KG_PER_BAG;
 }
 
 //  ตัวคูณกันชน user_id ท้ายเลข pallet_seq ของงานโหลด (สูตรเดียวกับหน้า /load-to-truck และ claimNextSpecialSeq ของ scan-pallet)
@@ -267,6 +290,21 @@ export class ReportBrokenBag implements OnInit {
     };
   }
 
+  //  อ่านโค้ดถุงได้ทั้ง 2 แบบ (ถุงเล็ก/Jumbo Bag) ใช้ร่วมกันทุกขั้นของหน้านี้ (แจ้ง/เปลี่ยนของกับ Warehouse/นำขึ้นรถ)
+  private parseBagCode(code: string): BagCode | null {
+    const bag = this.scanLogic.parseScanCode(code);
+    if (bag) return bag;
+    const jumbo = this.scanLogic.parseJumboBagScanCode(code);
+    return jumbo ? { grade: jumbo.grade, lot: jumbo.lot, palletId: jumbo.palletId, jumboKg: jumbo.qty } : null;
+  }
+
+  //  Jumbo: grade ในโค้ดอาจมี "GRADE " นำหน้า หรือ "/900" "(NH1L)" ต่อท้าย -> เทียบแบบผ่อนปรนเหมือนตอนสแกน Jumbo หน้า scan-pallet
+  private bagGradeMatches(isJumbo: boolean, scannedGrade: string, targetGrade: string): boolean {
+    return isJumbo
+      ? this.scanLogic.resolveJumboBagItemGrade(scannedGrade, [{ grade: targetGrade }]) !== null
+      : this.scanLogic.gradesMatch(scannedGrade, targetGrade);
+  }
+
   /*------------------ Filters (client-side) ------------------*/
   //  กรอง Status (ว่าง = ทั้งหมด) + Date (เทียบเฉพาะวัน) — เดิมกรอง Warehouse ด้วย แต่ backend เลิกส่ง wh_code มาแล้ว (ไม่มีข้อมูลให้กรอง)
   filteredBrokenJobs(): BrokenJob[] {
@@ -279,10 +317,9 @@ export class ReportBrokenBag implements OnInit {
     });
   }
 
-  //  รวมบรรทัด Grade/Lot ของ job เป็นบรรทัดเดียว (compact row แสดงได้แค่บรรทัดเดียว)
-  bagsSummary(job: BrokenJob): string {
-    if (!job.bags.length) return '-- ไม่มีรายการถุง --';
-    return job.bags.map((b) => `Grade : ${b.grade} - Lot : ${b.lot} X${b.bag ?? 0} Bags`).join(', ');
+  //  ป้าย "Jumbo Bag" บนการ์ดใบงาน (กติกาเดียวกับขั้นเปลี่ยนของ ดู isJumboReport)
+  isJumboJob(job: BrokenJob): boolean {
+    return isJumboReport(job.bags);
   }
 
   //  ข้อความที่โชว์ในกล่อง Status ตอนเลือกบางสถานะ (ค่าใน _selectedStatus คือชื่อสถานะอยู่แล้ว)
@@ -432,15 +469,28 @@ export class ReportBrokenBag implements OnInit {
     //  โหมดสแกน: ต้องกดปุ่ม "กรุณากดปุ่มเพื่อสแกน" ก่อน / โหมดพิมพ์: มาจากปุ่ม "ยืนยัน" อยู่แล้ว
     if (!this._whManualMode && !this._whIsScanning()) return;
 
-    const parsed = this.scanLogic.parseScanCode(code);
+    const parsed = this.parseBagCode(code);
     if (!parsed) {
       Swal.fire({ icon: 'error', title: 'QR Code ไม่ถูกต้อง', text: 'กรุณาสแกน QR Code ถุงให้ถูกต้อง', confirmButtonColor: '#d32f2f' });
       this.focusWhScanner();
       return;
     }
 
+    //  ประเภทถุงต้องตรงกับใบแจ้ง (ใบ Jumbo สแกนถุงเล็กไม่ได้ และกลับกัน) แม้ grade/lot/จำนวนจะตรงกันก็ตาม
+    const jumboJob = isJumboReport(this._whJob()?.bags ?? []);
+    if (jumboJob !== !!parsed.jumboKg) {
+      Swal.fire({
+        icon: 'error',
+        title: jumboJob ? 'ใบแจ้งนี้เป็น Jumbo Bag' : 'ใบแจ้งนี้เป็นถุงเล็ก',
+        text: jumboJob ? 'กรุณาสแกน QR Code ของ Jumbo Bag เท่านั้น' : 'ไม่สามารถสแกน Jumbo Bag ในใบแจ้งถุงเล็กได้',
+        confirmButtonColor: '#d32f2f',
+      });
+      this.focusWhScanner();
+      return;
+    }
+
     //  Grade ต้องตรงกับใบงาน (ตาม note "*Grade และจำนวนถุงต้องตรงกับใบงานเท่านั้น")
-    if (!this.scanLogic.gradesMatch(parsed.grade, this._whJobGrade())) {
+    if (!this.bagGradeMatches(jumboJob, parsed.grade, this._whJobGrade())) {
       Swal.fire({ icon: 'error', title: 'Grade ไม่ตรงกับใบงาน', text: `ใบงานนี้ต้องเป็น Grade ${this._whJobGrade()} เท่านั้น`, confirmButtonColor: '#d32f2f' });
       this.focusWhScanner();
       return;
@@ -464,7 +514,7 @@ export class ReportBrokenBag implements OnInit {
       no: this._whScannedBags().length + 1,
       grade: parsed.grade,
       lot: parsed.lot,
-      qty: WH_REPLACE_MOCK_QTY,
+      qty: parsed.jumboKg ?? WH_REPLACE_MOCK_QTY,   //  Jumbo มีน้ำหนักจริงในโค้ด ถุงเล็กยังใช้ค่าสมมติ
       code,
       scanDatetime: this.formatLocalDateTime(new Date()),
       reason: '',
@@ -781,18 +831,34 @@ export class ReportBrokenBag implements OnInit {
 
   //  สแกนถุง (grade/lot) ใน step ตาราง — ไม่มี Shipment ให้เช็คแล้ว (bypass) รับทุกโค้ดที่ parse ผ่านตรงๆ
   private handleBagScan(code: string): void {
-    const parsed = this.scanLogic.parseScanCode(code);
+    const parsed = this.parseBagCode(code);
     if (!parsed) {
       Swal.fire({ icon: 'error', title: 'QR Code ไม่ถูกต้อง', text: 'กรุณาสแกน QR Code ถุงให้ถูกต้อง', confirmButtonColor: '#d92d20' });
       return;
     }
 
+    //  1 ใบแจ้ง = ถุงแบบเดียว (ถุงเล็ก หรือ Jumbo Bag) ถุงแรกเป็นตัวกำหนด -> ขั้นเปลี่ยนของกับ Warehouse แยกประเภทใบจากตรงนี้ (isJumboReport)
     const current = this._scannedBags();
+    if (current.length > 0 && !!current[0].jumboKg !== !!parsed.jumboKg) {
+      Swal.fire({
+        icon: 'error',
+        title: current[0].jumboKg ? 'ใบแจ้งนี้เป็น Jumbo Bag' : 'ใบแจ้งนี้เป็นถุงเล็ก',
+        text: 'ถุงเล็กกับ Jumbo Bag ต้องแจ้งแยกใบกัน',
+        confirmButtonColor: '#d92d20',
+      });
+      return;
+    }
+
+    //  Jumbo: กรอกจำนวนถุงเองด้วยคีย์แพดเหมือนถุงเล็ก + ใช้ grade ของรายการใน Shipment แทน grade ดิบในโค้ด
+    //  ("GRADE 220PC/900" -> "220PC/900") หาไม่เจอค่อยใช้ค่าดิบ
     const newBag: ScannedBag = {
       id: current.length + 1,
-      grade: parsed.grade,
+      grade: parsed.jumboKg
+        ? this.scanLogic.resolveJumboBagItemGrade(parsed.grade, this._shipmentJobs.flatMap((j: any) => j.items ?? [])) ?? parsed.grade
+        : parsed.grade,
       lot: parsed.lot,
       qty: 'None',
+      jumboKg: parsed.jumboKg,
     };
     this._scannedBags.set([...current, newBag]);
   }
@@ -850,12 +916,17 @@ export class ReportBrokenBag implements OnInit {
     const bags = this._scannedBags();
     if (bags.length === 0 || this._isSubmitting || !this._reportLocation) return;
 
-    const items: Type.CreateBrokenBagItem[] = bags.map((b) => ({
-      grade: b.grade,
-      lot: b.lot,
-      qty: 0, // ยังไม่มีเครื่องชั่งใน flow นี้ ส่งน้ำหนัก 0 ไปก่อน
-      bag: b.qty && b.qty !== 'None' ? Number(b.qty) : 0,
-    }));
+    const items: Type.CreateBrokenBagItem[] = bags.map((b) => {
+      const bag = b.qty && b.qty !== 'None' ? Number(b.qty) : 0;
+      return {
+        grade: b.grade,
+        lot: b.lot,
+        //  ถุงเล็ก: ยังไม่มีเครื่องชั่ง ส่ง 0 / Jumbo: น้ำหนักต่อใบจาก QR x จำนวนถุงที่กรอก (ถือว่าทุกใบในแถวหนักเท่าใบที่สแกน)
+        //  -> ขั้นเปลี่ยนของกับ Warehouse ใช้น้ำหนักต่อถุงนี้แยกประเภทใบ (ดู isJumboReport)
+        qty: (b.jumboKg ?? 0) * bag,
+        bag,
+      };
+    });
 
     if (items.some((i) => !i.bag || i.bag <= 0)) {
       Swal.fire({ icon: 'warning', title: 'กรุณาใส่จำนวนถุงให้ครบทุกรายการ', confirmButtonColor: '#f7bf2d' });
@@ -953,14 +1024,15 @@ export class ReportBrokenBag implements OnInit {
     if (!job) return;
 
     const trimmedCode = code.trim();
-    const parsed = this.scanLogic.parseScanCode(trimmedCode);
+    const parsed = this.parseBagCode(trimmedCode);
     if (!parsed) {
       Swal.fire({ icon: 'error', title: 'QR Code ไม่ถูกต้อง', text: 'กรุณาสแกน QR Code ถุงให้ถูกต้อง', confirmButtonColor: '#d92d20' });
       this.focusLoadScanner();
       return;
     }
 
-    if (!this.scanLogic.gradesMatch(parsed.grade, this._loadJobGrade()) || parsed.lot !== this._loadJobLot()) {
+    //  ประเภทถุง (เล็ก/Jumbo) ไม่ต้องเช็คซ้ำตรงนี้ -> ด้านล่างบังคับโค้ดต้องตรงกับที่บันทึกไว้ตอนเปลี่ยนของ (ซึ่งเช็คประเภทไปแล้ว) เป๊ะๆ อยู่แล้ว
+    if (!this.bagGradeMatches(!!parsed.jumboKg, parsed.grade, this._loadJobGrade()) || parsed.lot !== this._loadJobLot()) {
       Swal.fire({
         icon: 'error',
         title: 'Grade/Lot ไม่ตรงกับใบงาน',
@@ -989,7 +1061,10 @@ export class ReportBrokenBag implements OnInit {
       return;
     }
 
-    this._loadScannedBags.update((bags) => [...bags, { palletId: parsed.palletId, grade: parsed.grade, lot: parsed.lot, code: trimmedCode }]);
+    this._loadScannedBags.update((bags) => [
+      ...bags,
+      { palletId: parsed.palletId, grade: parsed.grade, lot: parsed.lot, code: trimmedCode, jumbo: !!parsed.jumboKg },
+    ]);
 
     if (this._loadScannedComplete()) {
       this._loadStep.set('truck');
@@ -1079,7 +1154,10 @@ export class ReportBrokenBag implements OnInit {
     const allComplete = truckJobs.flatMap((j) => poolOf(j, 'complete_pallet'));
 
     //  น้ำหนักต่อถุงจากรายการที่เปลี่ยนไว้ของใบงาน (replaceItems.qty) -> ใช้เช็คยอดคงเหลือ/ส่ง qty ตอน Put
-    const bagKg = (code: string) => Number((job.replaceItems ?? []).find((it) => (it.bag_qr_code ?? '').trim() === code)?.qty) || 0;
+    //  Jumbo: ถ้ารายการไม่มีน้ำหนักมา ใช้น้ำหนักที่ฝังมาใน QR แทน
+    const bagKg = (code: string) => Number((job.replaceItems ?? []).find((it) => (it.bag_qr_code ?? '').trim() === code)?.qty)
+      || this.scanLogic.parseJumboBagScanCode(code)?.qty
+      || 0;
     const remainingKg = (item: any) => (item.total_qty ?? 0) - (item.receive_qty ?? 0) - (item.complete_qty ?? 0);
 
     //  ตัวนับ pallet_seq แยกต่องาน แบบเดียวกับหน้า /load-to-truck: เริ่มจาก seq สูงสุดที่งานนั้นมีอยู่แล้ว (ตัด user_id ท้ายเลขออก)
@@ -1091,16 +1169,20 @@ export class ReportBrokenBag implements OnInit {
     //  ถุงที่ขึ้นรถไปแล้วจากรอบก่อน (อยู่ใน complete_pallet ของงานไหนก็ได้ของรถ) ไม่ต้องยิงซ้ำ ที่เหลือจัดกลุ่มตามพาเลทต้นทาง
     const pendingBags = bags.filter((b) => !hasCode(allComplete, b.code));
     const groups = new Map<string, LoadToTruckBag[]>();
-    pendingBags.forEach((b) => groups.set(b.palletId, [...(groups.get(b.palletId) ?? []), b]));
+    //  Jumbo Bag = 1 ใบต่อ 1 กลุ่มเสมอ (Get ทั้งใบ modeId 1) ไม่รวมกับใบอื่นแม้ Pallet No. จะซ้ำกัน
+    pendingBags.forEach((b) => {
+      const key = b.jumbo ? b.code : b.palletId;
+      groups.set(key, [...(groups.get(key) ?? []), b]);
+    });
 
     const failedReasons: string[] = [];
     let successCount = bags.length - pendingBags.length;
 
-    for (const [palletId, groupBags] of groups) {
-      const { grade, lot } = groupBags[0];
+    for (const groupBags of groups.values()) {
+      const { grade, lot, palletId, jumbo } = groupBags[0];
       const qrCodes = groupBags.map((b) => b.code);
       const qty = groupBags.reduce((sum, b) => sum + bagKg(b.code), 0);
-      const label = `Pallet ${palletId} (${groupBags.length} ถุง)`;
+      const label = jumbo ? `Jumbo Bag ${palletId}` : `Pallet ${palletId} (${groupBags.length} ถุง)`;
 
       //  Get ผ่านไปแล้วรอบก่อนแต่ Put ไม่ผ่าน -> งานที่ถุงอยู่ใน receive_pallet + pallet_seq เดิม ยิงแค่ Put (ยอดถูกจองไว้แล้ว)
       const receivedJob = truckJobs.find((j) => qrCodes.some((c) => hasCode(poolOf(j, 'receive_pallet'), c)));
@@ -1113,7 +1195,7 @@ export class ReportBrokenBag implements OnInit {
       for (const j of receivedJob ? [receivedJob] : truckJobs) {
         matchedItem = (j.items ?? []).find(
           (item: any) =>
-            this.scanLogic.gradesMatch(item.grade, grade) &&
+            this.bagGradeMatches(!!jumbo, grade, item.grade) &&
             this.itemMatchesLot(item, lot) &&
             this.isItemOnTruck(item, truckCode) &&
             (receivedSeq != null || remainingKg(item) >= qty),
@@ -1141,7 +1223,7 @@ export class ReportBrokenBag implements OnInit {
           locationId: fromLocation?.location_id ?? 0,
           locationType: rawJob.from_location_type ?? '-',
           palletSeq,
-          modeId: 3,   //  นับถุง (Pick Bag) เหมือนการ์ดนับถุงของหน้า /load-to-truck
+          modeId: jumbo ? 1 : 3,   //  Jumbo = ทั้งใบ (Full Pallet) / ถุงเล็ก = นับถุง (Pick Bag) เหมือนหน้า /load-to-truck
           updateBy: this._currentUserId,
         });
         if (getError !== null) {

@@ -171,7 +171,16 @@ export class LoadToTruck implements OnInit, AfterViewInit {
 
   @HostListener('window:focus')
   onWindowFocus(): void {
-    if (this._isManualInputMode || this._isProcessingScan || this.loadingService.isShowing || Swal.isVisible()) return;
+    if (
+      this._isManualInputMode
+      || this._isProcessingScan
+      || this._isScanBlocked
+      || this.loadingService.isShowing
+      || Swal.isVisible()
+    ) {
+      return;
+    }
+
     this.onClickScanButton();
   }
 
@@ -304,7 +313,7 @@ export class LoadToTruck implements OnInit, AfterViewInit {
       .finally(() => {
         this._isProcessingScan = false;
         this.loadingService.hide();
-        if (!this._isManualInputMode) this.onClickScanButton();
+        this.focusScannerInput();
       });
   }
 
@@ -563,6 +572,26 @@ export class LoadToTruck implements OnInit, AfterViewInit {
       return parts.length >= 5 && parts.length <= 7 ? parts[4] || null : null;
     });
     return Array.from(new Set(nos.filter((n): n is string => !!n))).join(', ');
+  }
+
+  //  หมายเลขพาเลทของ 1 ก้อนการโหลดจาก server (รวมทีละถุงแล้ว) -> เอาเลขที่ถุงส่วนใหญ่อยู่ ไม่ join ทุกเลข
+  //  เพราะพาเลทจริงมีถุงเลขพาเลทข้างเคียงปนมาได้ 1-2 ใบ (เช็คจาก response จริง: id 18984 = ถุง 002 39 ใบ + 003 1 ใบ)
+  //  เสมอกัน -> เลขที่เจอก่อน, ไม่มีเลขเลย -> ว่าง
+  private mainPalletNo(codes: (string | null | undefined)[]): string {
+    const counts = new Map<string, number>();
+    codes.forEach((c) => {
+      const no = this.palletNos([c]);
+      if (no) counts.set(no, (counts.get(no) ?? 0) + 1);
+    });
+    let best = '';
+    let bestCount = 0;
+    counts.forEach((count, no) => {
+      if (count > bestCount) {
+        best = no;
+        bestCount = count;
+      }
+    });
+    return best;
   }
 
   //  ─── Modal นับถุง (ย่อจาก _specialQtyModal หน้า scan-pallet) ───
@@ -1364,7 +1393,7 @@ export class LoadToTruck implements OnInit, AfterViewInit {
             lot: String(p?.lot ?? '').trim(),
             qty: p?.qty,
             id: p?.id != null ? String(p.id) : null,
-            palletNo: this.palletNos([p?.scanned_qr_code]),
+            palletNo: this.mainPalletNo(p?.scanned_qr_codes ?? [p?.scanned_qr_code]),
           })),
           ...this._completedPalletList
             .filter(p => p.itemId === item.id)
@@ -1469,7 +1498,7 @@ export class LoadToTruck implements OnInit, AfterViewInit {
   //  ponytail: backend ไม่ส่ง item_id มากับ record -> item หลายตัว grade/lot เดียวกัน (คนละ DO) แบ่ง record ตามลำดับ item
   //  ไม่ใช่ตามที่โหลดจริง ถ้า BE ส่ง item_id มาเมื่อไหร่ค่อยเปลี่ยนไปจับตรงๆ
   private buildCompletedPalletsByItem(rawJob: any, items: any[]): void {
-    const pool: any[] = [...(rawJob.pallets?.complete_pallet ?? [])];
+    const pool: any[] = this.mergeCompletePalletsByLoad(rawJob.pallets?.complete_pallet ?? []);
     const matchedByItem = new Map<number, any[]>(items.map((item: any) => [item.id, []]));
     const filledQty = new Map<number, number>();
 
@@ -1487,13 +1516,53 @@ export class LoadToTruck implements OnInit, AfterViewInit {
       });
     };
 
-    assign((record, item) => this._isManifestJob
+    const belongsToItem = (record: any, item: any): boolean => this._isManifestJob
       ? (item.pallet_manual ?? []).some((m: any) => this.scanLogic.qrCodesMatch(m?.scanned_qr_code, record?.scanned_qr_code))
       : this.scanLogic.isPoolGradeMatch(record, String(item.grade ?? '').trim())
-        && this.itemMatchesLot(item, String(record?.lot ?? '').trim()));
+        && this.itemMatchesLot(item, String(record?.lot ?? '').trim());
+
+    assign(belongsToItem);
     assign(() => true);
 
+    //  รอบ 3: ก้อนที่ยังเหลือ (item ทุกตัวเต็มแล้ว เพราะตอนนี้จับทีละก้อนการโหลด ไม่ใช่ทีละถุง ก้อนใหญ่อาจทำให้ item เต็มเกิน)
+    //  -> ใส่ item ที่ grade/lot ตรงกัน ไม่เจอค่อยใส่ item แรก กันแถวที่โหลดแล้วจริงหายไปจากการ์ด DO
+    pool.forEach((record) => {
+      const target = items.find((item: any) => belongsToItem(record, item)) ?? items[0];
+      if (target) matchedByItem.get(target.id)!.push(record);
+    });
+
     this._completedPalletsByItem = matchedByItem;
+  }
+
+  //  backend ส่ง complete_pallet ของงานโหลดมาเป็น "1 แถวต่อ 1 ถุง" (BuildLoadingPallets) แม้โหลดทั้งพาเลท -> รวมกลับเป็น
+  //  1 ก้อนต่อการโหลด 1 ครั้ง ด้วย id + pallet_seq (+ grade/lot กันพลาด) แบบเดียวกับที่หน้า scan-pallet group ตาม pallet_seq
+  //  qty = ผลรวมของถุง, scanned_qr_codes = โค้ดทุกถุง (ใช้หาหมายเลขพาเลท) ส่วน record ที่ไม่มี pallet_seq (ข้อมูลเก่า) คงไว้ทีละแถว
+  //  คืน array ใหม่เสมอ ไม่แก้ _jobDataRaw.pallets.complete_pallet (isAlreadyLoaded / ตัวนับ seq ยังอ่านค่าดิบทีละถุงอยู่)
+  private mergeCompletePalletsByLoad(records: any[]): any[] {
+    const merged: any[] = [];
+    const byKey = new Map<string, any>();
+
+    records.forEach((record: any) => {
+      const seq = record?.pallet_seq;
+      if (seq == null) {
+        merged.push({ ...record, scanned_qr_codes: [record?.scanned_qr_code] });
+        return;
+      }
+
+      const key = [record?.id, seq, String(record?.grade ?? '').trim(), String(record?.lot ?? '').trim()].join('|');
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.qty = (Number(existing.qty) || 0) + (Number(record?.qty) || 0);
+        existing.scanned_qr_codes.push(record?.scanned_qr_code);
+        return;
+      }
+
+      const entry = { ...record, qty: Number(record?.qty) || 0, scanned_qr_codes: [record?.scanned_qr_code] };
+      byKey.set(key, entry);
+      merged.push(entry);
+    });
+
+    return merged;
   }
 
   //  Utils

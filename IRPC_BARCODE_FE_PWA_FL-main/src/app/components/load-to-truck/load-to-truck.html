@@ -70,7 +70,7 @@
                     <button type="button" class="scan-qr-button" [class.scanning]="_isScanning"
                         (click)="onClickScanButton()">
                         <img src="assets/images/qr-code.png" alt="qr-code-icon">
-                        Scan Qr Code
+                        {{ _isScanning ? 'กำลังสแกน...' : 'Scan Qr Code' }}
                     </button>
 
                     <button type="button" class="clear-check-button" (click)="onClickClearCheckList()"
@@ -295,7 +295,7 @@
                 <button type="button" class="special-bag-scan-button" *ngIf="!_isManualInputMode"
                     [class.scanning]="_isScanning" (click)="onClickScanButton()">
                     <img src="assets/images/qr-code.png" alt="qr-code-icon">
-                    กดเพื่อสแกนถุงเพิ่ม
+                    {{ _isScanning ? 'กำลังสแกน...' : 'กดเพื่อสแกนถุงเพิ่ม' }}
                 </button>
 
                 <div class="special-manual-input-row" *ngIf="_isManualInputMode">

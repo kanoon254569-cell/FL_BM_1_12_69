@@ -1,11 +1,13 @@
-import { Component, inject, signal, ViewChild, ElementRef, computed, AfterViewInit, HostListener } from '@angular/core';
+import { Component, inject, signal, ViewChild, ElementRef, computed, AfterViewInit, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import Swal from 'sweetalert2';
 import { BarcodeFormat } from '@zxing/library';
+import { driver, DriveStep } from 'driver.js';
 import { LoadingService } from '../../service/loading.service';
 import { CrudService } from '../../service/crud.service';
 import { ScanPalletLogicService } from '../../service/scan-pallet-logic.service';
+import { TourService } from '../../service/tour.service';
 import * as Type from '../../../models/variables-type';
 
 //  ข้อมูลถุงที่ทุกฟอร์ม (Add / Replace / Edit) ต้องกรอกครบ = 5 ส่วนของ QR ถุง
@@ -22,9 +24,30 @@ export type BagKeyField = keyof BagKeyForm;
 
 type ScanTarget = 'main' | 'add' | 'replace';
 
+//  สภาพหน้าจอของแต่ละ step ใน guided tour (ดู applyTourScene)
+interface TourScene {
+  bags: Type.PalletManagementBag[];
+  sel?: number;
+  palletType?: 'A' | 'D';
+  modal?: 'add' | 'edit' | 'replace';
+  queue?: QueuedBag[];
+  addManual?: boolean;
+  replaceBag?: Type.PalletManagementFoundBag | null;
+}
+
+interface TourStep {
+  scene: TourScene;
+  element?: string | (() => Element);
+  title: string;
+  description: string;
+}
+
 //  ถุงในรายการรอของ Add Bag -- fromPalletNo มีค่า = ถุงที่อยู่บนพาเลทอื่น (มาจากการสแกน QR พาเลท)
 //  ตอนยืนยันต้องใช้ move-bag แทน add-bag (add-bag รับเฉพาะถุง orphan)
 export type QueuedBag = Type.PalletManagementFoundBag & { fromPalletNo?: string };
+
+//  ค่าใน dropdown เหตุผล Reject ที่หมายถึง "อื่นๆ" -> ใช้ข้อความที่ผู้ใช้พิมพ์เองแทน
+const REJECT_REASON_OTHER = '__other__';
 
 @Component({
   selector: 'app-pallet-management',
@@ -32,11 +55,12 @@ export type QueuedBag = Type.PalletManagementFoundBag & { fromPalletNo?: string 
   templateUrl: './pallet-management.html',
   styleUrl: './pallet-management.css',
 })
-export class PalletManagement implements AfterViewInit {
+export class PalletManagement implements OnInit, AfterViewInit, OnDestroy {
   private router = inject(Router);
   private loadingService = inject(LoadingService);
   private crudService = inject(CrudService);
   private scanLogic = inject(ScanPalletLogicService);
+  private tourService = inject(TourService);
 
   //  การสแกนใช้รูปแบบเดียวกับหน้า scan-pallet: ช่อง input ซ่อน (inputmode=none ไม่เด้งคีย์บอร์ด)
   //  รับค่าจากปืนสแกน + ปุ่ม "กรุณากดปุ่มเพื่อสแกน" (เขียวกะพริบระหว่างรอ) + toggle "พิมพ์" สำหรับพิมพ์โค้ดเอง
@@ -102,7 +126,7 @@ export class PalletManagement implements AfterViewInit {
   _isDummyPallet = computed(() => !!this._pallet() && this.isDummyPallet(this._pallet()!));
 
   //  แถวบน dummy ที่เบิกจากพาเลท Manual ไม่มี QR ข้างถุงจริง (qr_text_data = ป้าย WMS+ ของพาเลท Manual)
-  //  -> แก้ไข / สลับ / ดีดออก / ดึงออก ไม่ได้ (ดึงออกจะกลายเป็นถุง orphan ปลอม และน้ำหนักไม่คืนพาเลท Manual)
+  //  -> แก้ไข / สลับ / Reject / ดึงออก ไม่ได้ (ดึงออกจะกลายเป็นถุง orphan ปลอม และน้ำหนักไม่คืนพาเลท Manual)
   _isSelectedBagLocked = computed(() => {
     const bag = this._bagsList()[this._selectedBagIndex()];
     return !!bag && this._isDummyPallet() && !this.isBagQr(bag.qr_text_data ?? '');
@@ -188,6 +212,251 @@ export class PalletManagement implements AfterViewInit {
     this.router.navigate(['/system-menu']);
   }
 
+  //  ปุ่ม "?" ที่ header ผ่าน TourService (แบบเดียวกับ system-menu / job-accept)
+  ngOnInit(): void {
+    this.tourService.register(() => this.startTour());
+  }
+
+  ngOnDestroy(): void {
+    this.tourService.register(null);
+  }
+
+  // =========================================
+  // GUIDED TOUR (ปุ่ม "?" ที่ header)
+  // =========================================
+  //  สาธิตทุกปุ่มด้วยข้อมูลตัวอย่างเสมอ (ไม่ได้มาจาก/ไม่ส่งไป API, id ติดลบ) -- แต่ละ step มี "scene" = สภาพหน้าจอ
+  //  ที่ต้องเป็นก่อนชี้ (พาเลท/ถุง/ถุงที่เลือก/modal ไหนเปิด) ตั้ง signal ตรงๆ ไม่เรียก open*/on* จริง (กันยิง API / Swal)
+  //  แล้วรอ Angular render 1 tick ค่อย moveTo -- ตอนจบ/ปิด tour คืนสภาพเดิมของผู้ใช้ (พาเลทจริงที่ค้นไว้ก็กลับมา)
+  //  ระหว่าง tour: _tourActive บล็อกการสแกน/ค้นหาทุกทาง + disableActiveInteraction กันกดปุ่มที่ถูกไฮไลต์
+  private _tourActive = false;
+
+  private tourBag(id: number, bagNo: number, qrBagNo = bagNo, tonNo = 1): Type.PalletManagementBag {
+    const pad = (n: number, w: number) => String(n).padStart(w, '0');
+    return {
+      id: -id, bag_no: bagNo, pallet_running_no: tonNo, cost_center: '1312', grade: 'GRADE-A', lot: 'LOT001',
+      qr_text_data: `1312|GRADE-A|LOT001|${pad(qrBagNo, 2)}|${pad(tonNo, 3)}`, bag_status_id: null, qty: 25,
+    };
+  }
+
+  private tourPallet(type: 'A' | 'D', bagCount: number): Type.PalletManagementPallet {
+    return {
+      id: -1, pallet_no: type === 'D' ? 'PLD2611260001 (ตัวอย่าง)' : 'PLA-ตัวอย่าง', pallet_type: type,
+      cost_center: '1312', grade: 'GRADE-A', lot: 'LOT001',
+      //  Dummy ไม่จำกัดจำนวนถุง (unit_pallet = NULL ใน DB)
+      unit_pallet: type === 'D' ? (null as unknown as number) : 40, unit_ratio: 25, package_ratio: 25,
+      bag_count: bagCount, qty: bagCount * 25, pallet_status_id: null, location_type: null, location_id: null,
+    };
+  }
+
+  private applyTourScene(sc: TourScene): void {
+    const bags = sc.bags;
+    this._pallet.set(this.tourPallet(sc.palletType ?? 'A', bags.length));
+    this._bagsList.set(bags);
+    this._selectedBagIndex.set(sc.sel ?? 0);
+    this._isScanning.set(false);
+    this._isAddScanning.set(false);
+    this._isReplaceScanning.set(false);
+
+    this._showAddBagModal.set(sc.modal === 'add' || sc.modal === 'edit');
+    this._isEditBagMode.set(sc.modal === 'edit');
+    this._addQueue.set(sc.modal === 'add' ? (sc.queue ?? []) : []);
+    this._showAddManual.set(sc.modal === 'add' && !!sc.addManual);
+    if (sc.modal === 'edit') {
+      const b = bags[sc.sel ?? 0];
+      this._addBagForm.set({
+        costCenter: b.cost_center, grade: b.grade, lot: b.lot,
+        bagNo: this.formatRunningNo(b.bag_no), tonNo: this.formatTonNo(b.pallet_running_no),
+      });
+    } else {
+      this._addBagForm.set({ ...this.emptyBagForm(), costCenter: '1312', grade: 'GRADE-A', lot: 'LOT001' });
+    }
+
+    this._showReplaceModal.set(sc.modal === 'replace');
+    this._replaceScannedBag.set(sc.modal === 'replace' ? (sc.replaceBag ?? null) : null);
+    this._showReplaceManual.set(false);
+  }
+
+  private startTour(): void {
+    if (this._tourActive) return;
+    this._tourActive = true;
+    if (this._cameraTarget()) this.closeCamera(false);
+
+    //  เก็บสภาพจริงไว้คืนตอนจบ
+    const saved = {
+      pallet: this._pallet(), bags: this._bagsList(), sel: this._selectedBagIndex(), queue: this._addQueue(),
+      showAdd: this._showAddBagModal(), edit: this._isEditBagMode(), showReplace: this._showReplaceModal(),
+      replaceBag: this._replaceScannedBag(),
+    };
+
+    const b = (id: number, bagNo: number, qrBagNo = bagNo) => this.tourBag(id, bagNo, qrBagNo);
+    const base = [b(1, 1), b(2, 2), b(3, 3), b(4, 4)];
+    //  ดีดออก ถุง 02: ถุง 02 ถูก Reject หลุดจากพาเลท แล้ว matching จับถุงถัดไปจากไลน์ (05) เข้ามาแทน
+    const afterReject = [b(1, 1), b(3, 3), b(4, 4), b(5, 5)];
+    //  ดึงออก ถุง 02: ถุง 02 เป็นถุงไม่มีพาเลท ถุงที่เหลือเรียงเลขใหม่ 1..n (QR ข้างถุงยังเป็นเลขเดิม) ไม่มีถุงใหม่เข้ามา
+    const afterPullOut = [b(1, 1), b(3, 2, 3), b(4, 3, 4)];
+    const queue: QueuedBag[] = [
+      { ...b(11, 5), pallet_id: null, pallet_no: null },
+      { ...b(12, 6), pallet_id: 9, pallet_no: 'PLA-0002', fromPalletNo: 'PLA-0002' },
+    ];
+    const replaceBag: Type.PalletManagementFoundBag = { ...b(21, 7), pallet_id: null, pallet_no: null };
+    const dummyBags = [b(31, 1), b(32, 2)];
+
+    const main: TourScene = { bags: base, sel: 0 };
+    const sel2: TourScene = { bags: base, sel: 1 };
+    const add: TourScene = { bags: base, sel: 1, modal: 'add', queue };
+    const edit: TourScene = { bags: base, sel: 1, modal: 'edit' };
+    const replace: TourScene = { bags: base, sel: 1, modal: 'replace', replaceBag };
+    const dummy: TourScene = { bags: dummyBags, sel: 0, palletType: 'D' };
+    const bagDetail = () => document.querySelector('.main-content .bag-bg')?.closest('.data-block') as Element;
+
+    const steps: TourStep[] = [
+      // ---------- ค้นหา / สแกน ----------
+      { scene: main, element: '.main-content .pallet-search-input', title: 'ช่องค้นหา Pallet',
+        description: '<b>tour นี้ใช้ข้อมูลตัวอย่างทั้งหมด ไม่มีอะไรถูกบันทึกลงระบบ และหน้าจอเดิมจะกลับมาเมื่อจบ tour</b><br><br>'
+          + 'พิมพ์ หรือยิงปืนสแกนลงช่องนี้ได้ 2 แบบ:<br>'
+          + '• <b>QR ถุง</b> (Cost Center|เกรด|ล๊อต|ถุงที่|ตันที่) = เปิดพาเลทที่ถุงนั้นอยู่ และเลือกถุงนั้นให้อัตโนมัติ<br>'
+          + '• <b>Pallet No.</b> เช่น PLA... / PLM... / PLD... = เปิดพาเลทนั้นตรงๆ' },
+      { scene: main, element: '.main-content .search-btn', title: 'ปุ่ม ค้นหา',
+        description: 'ค้นหาตามที่พิมพ์ไว้ในช่องซ้ายมือ (กด Enter ในช่องก็ได้ผลเหมือนกัน) '
+          + 'เจอแล้วข้อมูลพาเลทจะขึ้นการ์ดด้านซ้าย และรายการถุงทั้งหมดขึ้นด้านขวา' },
+      { scene: main, element: '.main-content .refresh-btn', title: 'ปุ่ม Refresh',
+        description: 'โหลดข้อมูลพาเลทที่เปิดอยู่ใหม่จากระบบ ใช้เมื่อมีคนอื่น/เครื่องอื่นเพิ่งแก้พาเลทนี้ หรืออยากเห็นสถานะล่าสุด '
+          + 'ปุ่มจะกดได้เมื่อมีพาเลทเปิดอยู่ หรือมีข้อความในช่องค้นหา' },
+      { scene: main, element: '.main-content .scan-actions', title: 'ปุ่ม Scan QR Code',
+        description: 'กดแล้วปุ่มจะขึ้น "กำลังสแกน..." = พร้อมรับค่าจากปืนสแกน ยิง QR ถุงหรือ QR พาเลทได้เลย '
+          + '(เข้าหน้านี้มาจะพร้อมสแกนให้ทันทีอยู่แล้ว ปกติไม่ต้องกด) ผลลัพธ์เหมือนการค้นหาด้านบน' },
+      { scene: main, element: '.main-content .scan-mode-toggles mat-slide-toggle:nth-of-type(1)', title: 'สวิตช์ กล้อง',
+        description: 'เปิด = ใช้กล้องของแท็บเล็ตสแกน QR แทนปืนสแกน ปุ่มสแกนทุกจุดในหน้านี้ (หน้าหลัก / เพิ่มถุง / สลับ) '
+          + 'จะเปลี่ยนเป็นเปิดกล้อง ค่าจะถูกจำไว้ในเครื่องนี้ ครั้งหน้าเข้ามาก็ยังเป็นโหมดเดิม' },
+      { scene: main, element: '.main-content .scan-mode-toggles mat-slide-toggle:nth-of-type(2)', title: 'สวิตช์ พิมพ์',
+        description: 'เปิด = เปลี่ยนปุ่มสแกนเป็นช่องพิมพ์ + ปุ่ม "ยืนยัน" ใช้กรณี QR ชำรุดสแกนไม่ติด '
+          + 'พิมพ์ QR ถุง หรือ Pallet No. เองแล้วกดยืนยัน' },
+
+      // ---------- ข้อมูลพาเลท / ถุง ----------
+      { scene: main, element: '.main-content .info-card .data-block', title: 'ข้อมูล Pallet',
+        description: 'Pallet Number, เกรด, ล๊อต และน้ำหนักรวม (กก.) ของพาเลทที่เปิดอยู่ '
+          + '(ตัวอย่างนี้ 4 ถุง x 25 กก. = 100 กก.) ถ้าเป็นพาเลท Dummy จะมีป้าย "Dummy" ต่อท้ายเลขพาเลท' },
+      { scene: main, element: '.main-content .right-card-container', title: 'Bag List',
+        description: 'รายการถุงทั้งหมดบนพาเลท หัวการ์ดบอกจำนวนถุง แต่ละแถวมีเลขถุง (กล่องซ้าย), ตันที่, Cost center, '
+          + 'เกรด, ล๊อต และ QR ของถุง ถุงที่เลือกอยู่จะมีกรอบไฮไลต์' },
+      { scene: sel2, element: '.main-content .bag-item.selected-bag', title: 'เลือกถุง',
+        description: 'แตะที่แถวถุงเพื่อเลือก (ตัวอย่าง: เลือกถุง 02) ปุ่ม แก้ไข / สลับ / Reject / ดึงออก ด้านซ้าย '
+          + 'จะทำงานกับถุงที่เลือกนี้เท่านั้น -- สแกน QR ถุงที่อยู่บนพาเลทนี้ ก็เลือกถุงนั้นให้อัตโนมัติเหมือนกัน' },
+      { scene: sel2, element: bagDetail, title: 'ข้อมูลถุงที่เลือก',
+        description: 'รายละเอียดของถุงที่เลือก: Cost Center, เกรด, ล๊อต, ถุงที่, ตันที่, น้ำหนัก และ QR เต็ม '
+          + 'ตรวจตรงนี้ก่อนกดปุ่มจัดการถุงทุกครั้ง ว่าเลือกถูกใบ' },
+
+      // ---------- เพิ่มถุง ----------
+      { scene: sel2, element: '.main-content .action-btn.bg-green', title: 'ปุ่ม เพิ่มถุง',
+        description: 'เพิ่มถุงเข้าพาเลทนี้ กดแล้วจะเปิดหน้าต่าง "เพิ่มถุง" -- ไปดูข้างในกัน' },
+      { scene: add, element: '.add-bag-modal-body .add-queue-summary', title: 'เพิ่มถุง: สรุปพาเลท',
+        description: 'บอกพาเลทปลายทาง เกรด/ล๊อต และจำนวนถุง "ปัจจุบัน / สูงสุด" (บนพาเลท 4 + สแกนใหม่ 2 = 6 / 40) '
+          + 'ถุงที่จะเพิ่มต้องเกรด/ล๊อตตรงกับพาเลท (ไม่ตรงระบบจะเตือนก่อน) และเต็มแล้วจะสแกนเพิ่มไม่ได้' },
+      { scene: add, element: '.add-bag-modal-body .add-scan-btn', title: 'เพิ่มถุง: สแกนต่อเนื่อง',
+        description: 'หน้าต่างนี้พร้อมสแกนทันที ยิงทีละถุงต่อกันได้เรื่อยๆ ไม่ต้องกดปุ่มซ้ำ<br>'
+          + '• ยิง <b>QR ถุง</b> = เพิ่มถุงนั้น 1 ใบ<br>'
+          + '• ยิง <b>QR พาเลทอื่น</b> = ดึงถุงทั้งพาเลทนั้นมาเข้ารายการ (ย้ายถุงข้ามพาเลท)' },
+      { scene: add, element: '.add-bag-modal-body .add-queue-list', title: 'เพิ่มถุง: รายการรอบันทึก',
+        description: 'ถุงที่สแกนแล้วจะมาต่อแถวตรงนี้ <b>ยังไม่บันทึกจนกว่าจะกด "ยืนยัน"</b><br>'
+          + '• ถุงที่มาจากพาเลทอื่นจะมีบรรทัด "ย้ายจากพาเลท ..." (ตัวอย่าง: ถุง 06 จาก PLA-0002)<br>'
+          + '• ปุ่ม X ท้ายแถว = เอาถุงนั้นออกจากรายการ (สแกนผิดใบ)' },
+      { scene: { ...add, addManual: true }, element: '.add-bag-modal-body .add-bag-form', title: 'เพิ่มถุง: กรอกเอง',
+        description: 'กด "กรอกข้อมูลถุงเอง (กรณีสแกนไม่ได้)" เพื่อกางฟอร์มนี้ กรอกครบ 5 ช่อง (Cost Center, เกรด, ล๊อต, '
+          + 'ถุงที่ 1-99, ตันที่ 1-999) แล้วกด "เพิ่มเข้ารายการ" ระบบจะค้นถุงที่ตรงกันมาต่อแถวให้' },
+      { scene: add, element: '.add-bag-modal-body .add-bag-actions', title: 'เพิ่มถุง: ยืนยัน / ยกเลิก',
+        description: '"ยืนยัน (2 ถุง)" = บันทึกถุงทั้งหมดในรายการเข้าพาเลทพร้อมกันทีเดียว<br>'
+          + '"ยกเลิก" / X มุมขวาบน = ปิดหน้าต่าง ถ้ามีถุงค้างในรายการระบบจะถามยืนยันก่อน (ถุงที่สแกนไว้จะไม่ถูกบันทึก)' },
+
+      // ---------- แก้ไข ----------
+      { scene: sel2, element: '.main-content .action-btn.bg-yellow', title: 'ปุ่ม แก้ไข',
+        description: 'แก้ข้อมูลของถุงที่เลือก (ถุง 02) ใช้เมื่อข้อมูลถุงในระบบไม่ตรงกับป้ายจริง' },
+      { scene: edit, element: '.add-bag-modal-body .add-bag-form', title: 'แก้ไข: ฟอร์มข้อมูลถุง',
+        description: 'ฟอร์มจะเติมข้อมูลปัจจุบันของถุงไว้ให้ แก้ช่องที่ผิดได้เลย (Cost Center, เกรด, ล๊อต, ถุงที่, ตันที่) '
+          + 'ทุกช่องต้องกรอก' },
+      { scene: edit, element: '.add-bag-modal-body .add-bag-actions', title: 'แก้ไข: บันทึก',
+        description: '"บันทึก" = เซฟข้อมูลที่แก้ลงถุงใบนี้ แล้วรายการถุงจะโหลดใหม่ / "ยกเลิก" = ปิดโดยไม่เปลี่ยนอะไร' },
+
+      // ---------- สลับ ----------
+      { scene: sel2, element: '.main-content .action-btn.bg-purple', title: 'ปุ่ม สลับ',
+        description: 'เปลี่ยนถุงที่เลือกบนพาเลท เป็นถุงอีกใบ (เช่น ติดถุงผิดใบ) -- ไปดูหน้าต่างสลับกัน' },
+      { scene: replace, element: '.replace-col--old', title: 'สลับ: ถุงเดิม',
+        description: 'ถุงที่เลือกอยู่บนพาเลทนี้ (ถุง 02) = ถุงที่จะถูกเอาออกไป' },
+      { scene: replace, element: '.replace-col--new', title: 'สลับ: ถุงใหม่',
+        description: 'หน้าต่างนี้พร้อมสแกนทันที ยิง QR ถุงใหม่ที่จะเอามาแทน (หรือกด "กรอกข้อมูลถุงเอง" แล้ว "ค้นหาถุง") '
+          + 'ตัวอย่างนี้สแกนได้ถุง 07<br>'
+          + 'ถ้าถุงใหม่อยู่บนพาเลทอื่น จะขึ้น "อยู่บนพาเลท ..." = สองใบสลับที่กัน ถุงเดิมจะย้ายไปอยู่พาเลทนั้นแทน' },
+      { scene: replace, element: '.replace-actions .btn-replace-confirm', title: 'สลับ: ปุ่ม Replace',
+        description: 'กดได้เมื่อมีถุงใหม่แล้ว (ปุ่มเปลี่ยนสี) = ยืนยันสลับ ถุงใหม่เข้าไปอยู่ตำแหน่งเดิมของถุงเดิม '
+          + 'ถ้าเกรด/ล๊อตไม่ตรงกัน ระบบจะเตือนให้ยืนยันอีกครั้ง' },
+
+      // ---------- ดีดออก / ดึงออก ----------
+      { scene: sel2, element: '.main-content .action-btn.bg-orange', title: 'ปุ่ม Reject',
+        description: 'ใช้กับ<b>ถุงเสีย/ไม่ผ่าน</b>: กดแล้วเลือกเหตุผลจากรายการ (QR ไม่สมบูรณ์ / มีตำหนิ / น้ำหนักไม่ตามเกณฑ์ / อื่นๆ พิมพ์เอง) แล้วยืนยัน<br>'
+          + 'ถุงถูกตั้งเป็น Reject และหลุดจากพาเลท จากนั้นระบบจะ<b>จับถุงถัดไปจากไลน์เข้ามาแทนที่อัตโนมัติ</b> '
+          + '-- ถัดไปดูผลลัพธ์ตัวอย่าง (ตอนนี้: 01 02 03 04 เลือก 02)' },
+      { scene: { bags: afterReject, sel: 1 }, element: '.main-content .right-card-container', title: 'ผลลัพธ์ Reject',
+        description: 'ถุง 02 หายไปจากพาเลท (ไปเป็นถุง Reject) และ<b>ถุง 05</b> ถุงถัดไปที่ยังไม่มีพาเลท ถูกจับคู่เข้ามาแทน '
+          + 'จำนวนถุงบนพาเลทเท่าเดิม (4 ถุง)' },
+      { scene: sel2, element: '.main-content .action-btn.bg-red', title: 'ปุ่ม ดึงออก (Remove)',
+        description: 'ใช้เมื่อ<b>ถุงดีแต่ไม่ควรอยู่พาเลทนี้</b>: ยืนยันแล้วถุงจะถูกปลดออกเป็น "ถุงที่ยังไม่ผูกพาเลท" '
+          + '(เอาไปเพิ่ม/สลับเข้าพาเลทอื่นได้ทีหลัง)<br><b>ไม่มีถุงใหม่เข้ามาแทน</b> ต่างจาก Reject '
+          + '-- ถัดไปดูผลลัพธ์ตัวอย่าง (ตอนนี้: 01 02 03 04 เลือก 02)' },
+      { scene: { bags: afterPullOut, sel: 1 }, element: '.main-content .right-card-container', title: 'ผลลัพธ์ ดึงออก',
+        description: 'ถุง 02 ออกจากพาเลท เหลือ 3 ถุง และระบบ<b>เรียงเลขถุงที่เหลือใหม่เป็น 01-03</b> '
+          + '(ดูที่ QR: ถุงเลข 02 ตอนนี้คือใบที่ QR เป็น 03 เดิม)' },
+      { scene: sel2, element: '.main-content .trio-buttons', title: 'ปุ่มจาง = กดไม่ได้',
+        description: 'ปุ่ม แก้ไข / สลับ / Reject / ดึงออก จะเป็นสีจางกดไม่ได้ เมื่อ:<br>'
+          + '• ยังไม่ได้เลือกถุง หรือพาเลทไม่มีถุง<br>'
+          + '• ถุงบนพาเลท Dummy ที่เบิกมาจากพาเลท Manual (ไม่มี QR ข้างถุงจริง จัดการรายถุงไม่ได้)' },
+
+      // ---------- Dummy ----------
+      { scene: dummy, element: '.main-content .dummy-badge', title: 'พาเลท Dummy',
+        description: 'พาเลทหมุนเวียน (เลข PLD...) ใช้เบิกของรายถุง รับถุงได้จากพาเลท Auto (สแกน QR ถุง / QR พาเลท), '
+          + 'Manual หรือ Dummy อื่น (สแกน QR พาเลท + กรอกจำนวนถุง) ไม่จำกัดจำนวนถุง แต่ต้องเกรด/ล๊อตเดียวกัน' },
+      { scene: dummy, element: '.main-content .action-btn.bg-brown', title: 'ปุ่ม ล้างพาเลท (เฉพาะ Dummy)',
+        description: 'ปุ่มนี้โผล่เฉพาะพาเลท Dummy: ยืนยันแล้วถุงทุกใบบนพาเลทจะถูกปลดออกและปิดใช้งาน '
+          + 'พาเลทกลับไปอยู่ Bagging Area พร้อมใช้กับเกรด/ล๊อตอื่นต่อได้' },
+      { scene: main, title: 'จบการสาธิต',
+        description: 'ข้อมูลตัวอย่างจะถูกล้างออก และหน้าจอกลับเป็นเหมือนก่อนเริ่ม tour '
+          + 'กดปุ่ม "?" ที่ header เพื่อดูซ้ำได้ทุกเมื่อ' },
+    ];
+
+    const go = (d: ReturnType<typeof driver>, i: number) => {
+      if (i < 0) return;
+      if (i >= steps.length) { d.destroy(); return; }
+      this.applyTourScene(steps[i].scene);
+      setTimeout(() => d.moveTo(i));
+    };
+
+    const drv = driver({
+      showProgress: true,
+      nextBtnText: 'ถัดไป',
+      prevBtnText: 'ย้อนกลับ',
+      doneBtnText: 'เสร็จสิ้น',
+      disableActiveInteraction: true,
+      steps: steps.map(({ element, title, description }) => ({ element, popover: { title, description } }) as DriveStep),
+      onNextClick: (_el, _step, { driver: d }) => go(d, (d.getActiveIndex() ?? 0) + 1),
+      onPrevClick: (_el, _step, { driver: d }) => go(d, (d.getActiveIndex() ?? 0) - 1),
+      onDestroyed: () => {
+        this._showAddBagModal.set(saved.showAdd);
+        this._isEditBagMode.set(saved.edit);
+        this._addQueue.set(saved.queue);
+        this._showAddManual.set(false);
+        this._showReplaceModal.set(saved.showReplace);
+        this._replaceScannedBag.set(saved.replaceBag);
+        this._showReplaceManual.set(false);
+        this._pallet.set(saved.pallet);
+        this._bagsList.set(saved.bags);
+        this._selectedBagIndex.set(saved.sel);
+        this._tourActive = false;
+        this.armWhenIdle(saved.showAdd && !saved.edit ? 'add' : saved.showReplace ? 'replace' : 'main', 150);
+      },
+    });
+
+    this.applyTourScene(steps[0].scene);
+    setTimeout(() => drv.drive());
+  }
+
   formatRunningNo(bagNo: number | null | undefined): string {
     return bagNo ? String(bagNo).padStart(2, '0') : '-';
   }
@@ -235,6 +504,7 @@ export class PalletManagement implements AfterViewInit {
   //  ยกเว้นผู้ใช้ไปแตะช่องพิมพ์อื่น (ค้นหา / ฟอร์ม) -> ปล่อยให้พิมพ์ ไม่แย่งโฟกัส
   //  ─────────────────────────────────────────────────────────────
   private canArm(target: ScanTarget): boolean {
+    if (this._tourActive) return false;
     //  กล้องเปิดอยู่ -> ไม่ต้อง arm ช่องซ่อน (ปิดกล้องแล้วค่อย arm กลับใน closeCamera)
     if (this._cameraTarget()) return false;
     if (target === 'replace') return this._showReplaceModal();
@@ -397,7 +667,7 @@ export class PalletManagement implements AfterViewInit {
   async onCameraScan(result: string) {
     const code = (result ?? '').trim();
     const target = this._cameraTarget();
-    if (!code || !target) return;
+    if (this._tourActive || !code || !target) return;
 
     //  กล้องอ่านโค้ดเดิมซ้ำทุกเฟรม -- นับเวลาจากครั้งล่าสุดที่เห็น (โค้ดค้างหน้ากล้อง = ไม่นับซ้ำ)
     const now = Date.now();
@@ -433,7 +703,7 @@ export class PalletManagement implements AfterViewInit {
   async onScannerEnter(input: HTMLInputElement) {
     const code = (input.value ?? '').trim();
     input.value = '';
-    if (!code || !this._isScanning()) return;
+    if (this._tourActive || !code || !this._isScanning()) return;
     await this.handlePalletCode(code);
   }
 
@@ -466,6 +736,7 @@ export class PalletManagement implements AfterViewInit {
   private _lastSearchCode = '';
 
   async onSearchPallet() {
+    if (this._tourActive) return;
     const code = this._searchCode.trim();
     if (!code) {
       Swal.fire({ icon: 'warning', title: 'กรุณากรอก QR ถุง หรือ Pallet No.', confirmButtonColor: '#283593' });
@@ -665,7 +936,7 @@ export class PalletManagement implements AfterViewInit {
   async processReplaceScan(value: string, inputElement: HTMLInputElement) {
     const code = (value ?? '').trim();
     inputElement.value = '';
-    if (!code || !this._isReplaceScanning()) return;
+    if (this._tourActive || !code || !this._isReplaceScanning()) return;
 
     this._isReplaceScanning.set(false);
     await this.handleReplaceCode(code);
@@ -794,14 +1065,53 @@ export class PalletManagement implements AfterViewInit {
 
     const { value: reason, isConfirmed } = await Swal.fire({
       icon: 'warning',
-      title: 'ยืนยันการดีดถุงออก',
-      html: `ต้องการดีดถุง <b>${bag.grade} | ${bag.lot} | Bag ${bag.runningNum} | Ton ${bag.tonNo}</b> ออกหรือไม่?<br/>`
+      title: 'ยืนยันจะ Reject ถุงนี้',
+      html: `ต้องการ Reject ถุง <b>${bag.grade} | ${bag.lot} | Bag ${bag.runningNum} | Ton ${bag.tonNo}</b> หรือไม่?<br/>`
         + 'ถุงจะถูก Reject และปลดออกจากพาเลท ถุงถัดไปจะเลื่อนขึ้นมาแทน',
-      input: 'text',
-      inputLabel: 'เหตุผล (ไม่บังคับ)',
-      inputValue: 'ถุง reject',
+      //  dropdown เลือกเหตุผล Reject (บังคับเลือก) -- เลือก "อื่นๆ" จะมีช่องให้พิมพ์เหตุผลเอง
+      input: 'select',
+      inputLabel: 'เหตุผล',
+      inputOptions: {
+        'QR ไม่สมบูรณ์': 'QR ไม่สมบูรณ์',
+        'มีตำหนิ': 'มีตำหนิ',
+        'น้ำหนักไม่ตามเกณฑ์': 'น้ำหนักไม่ตามเกณฑ์',
+        [REJECT_REASON_OTHER]: 'อื่นๆ (ระบุ)',
+      },
+      inputPlaceholder: '-- เลือกเหตุผล --',
+      didOpen: (popup) => {
+        //  ช่องพิมพ์เหตุผลเอง แทรกใต้ dropdown แสดงเฉพาะตอนเลือก "อื่นๆ"
+        const select = popup.querySelector<HTMLSelectElement>('.swal2-select');
+        if (!select) return;
+        const other = document.createElement('input');
+        other.id = 'pm-reject-other';
+        other.className = 'swal2-input';
+        other.placeholder = 'พิมพ์เหตุผล';
+        other.maxLength = 248;  //  remark VARCHAR(255) - คำนำหน้า "อื่นๆ: " 7 ตัว
+        other.style.display = 'none';
+        select.insertAdjacentElement('afterend', other);
+        select.addEventListener('change', () => {
+          const isOther = select.value === REJECT_REASON_OTHER;
+          other.style.display = isOther ? '' : 'none';
+          if (isOther) other.focus();
+          Swal.resetValidationMessage();
+        });
+      },
+      preConfirm: (value: string) => {
+        if (!value) {
+          Swal.showValidationMessage('กรุณาเลือกเหตุผล');
+          return false;
+        }
+        if (value !== REJECT_REASON_OTHER) return value;
+        const text = (document.getElementById('pm-reject-other') as HTMLInputElement | null)?.value.trim() ?? '';
+        if (!text) {
+          Swal.showValidationMessage('กรุณาพิมพ์เหตุผล');
+          return false;
+        }
+        //  ติดคำนำหน้า "อื่นๆ: " ไว้แยกเหตุผลที่พิมพ์เองออกจากเหตุผลมาตรฐานใน remark / รายงาน
+        return `อื่นๆ: ${text}`;
+      },
       showCancelButton: true,
-      confirmButtonText: 'ยืนยันดีดออก',
+      confirmButtonText: 'ยืนยัน Reject',
       cancelButtonText: 'ยกเลิก',
       confirmButtonColor: '#ef6c00',
       cancelButtonColor: '#888888',
@@ -812,7 +1122,7 @@ export class PalletManagement implements AfterViewInit {
     });
     if (!isConfirmed) return;
 
-    this.loadingService.show('กำลังดีดถุงออก...');
+    this.loadingService.show('กำลัง Reject ถุง...');
     try {
       await firstValueFrom(this.crudService.RejectPalletManagementBag({
         bagId: bag.id,
@@ -822,10 +1132,10 @@ export class PalletManagement implements AfterViewInit {
       this.loadingService.hide();
       //  โหลดพาเลทใหม่ -- คงตำแหน่งที่เลือกไว้ (ตอนนี้คือถุงที่เลื่อนขึ้นมาแทน)
       await this.reloadPallet();
-      this.showSuccess('ดีดถุงออกสำเร็จ');
+      this.showSuccess('Reject ถุงสำเร็จ');
     } catch (err) {
       this.loadingService.hide();
-      this.showError('ดีดถุงออกไม่สำเร็จ', err);
+      this.showError('Reject ถุงไม่สำเร็จ', err);
     }
   }
 
@@ -1007,7 +1317,7 @@ export class PalletManagement implements AfterViewInit {
   async processAddScan(value: string, inputElement: HTMLInputElement) {
     const code = (value ?? '').trim();
     inputElement.value = '';
-    if (!code || !this._isAddScanning() || this._isEditBagMode()) return;
+    if (this._tourActive || !code || !this._isAddScanning() || this._isEditBagMode()) return;
 
     this._isAddScanning.set(false);
     await this.handleAddCode(code);

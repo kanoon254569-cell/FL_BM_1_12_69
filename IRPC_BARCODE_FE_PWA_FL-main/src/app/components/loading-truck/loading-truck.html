@@ -52,7 +52,7 @@
                 <button type="button" class="scan-qr-button" [class.scanning]="_isScanning"
                     (click)="onClickScanButton()">
                     <img src="assets/images/qr-code.png" alt="qr-code-icon">
-                    Scan Qr Code
+                    {{ _isScanning ? 'Scanning..' : 'Scan Qr Code' }}
                 </button>
                 
             </div>

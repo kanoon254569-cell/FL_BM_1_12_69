@@ -441,7 +441,7 @@ export class HeaderComponent {
             return;
           }
 
-          this.crudService.CheckoutForklift(forkliftId, { updateBy: currentUserId }, true).subscribe({
+          this.crudService.CheckoutForklift(forkliftId, { updateBy: currentUserId }).subscribe({
             next: finishLogout,
             error: (err) => {
               console.error('Checkout forklift error:', err);

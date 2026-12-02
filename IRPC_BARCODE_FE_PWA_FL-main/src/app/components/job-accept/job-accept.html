@@ -95,10 +95,11 @@
 
       <!-- Grade / Lot -->
       <div class="job-grade-lot">
-        <div class="grade" *ngFor="let item of job?.jobGradeLot; let i = index" [class.completed]="isGradeLotComplete(item)">
+        <div class="grade" *ngFor="let item of job?.jobGradeLot?.slice(0, 2); let i = index"
+          [class.completed]="isGradeLotComplete(item)">
           {{ i + 1 }}. {{ item?.documentJob || '-' }} <span *ngIf="job.unit === 'Bag'" style="margin-left: 2px;"> ถุง</span> 
 
-                  <img *ngIf="isGradeLotComplete(item)" src="assets/images/check.png" alt="check-icon" class="check-icon" />
+          <img *ngIf="isGradeLotComplete(item)" src="assets/images/check.png" alt="check-icon" class="check-icon" />
         </div>
       </div>
 

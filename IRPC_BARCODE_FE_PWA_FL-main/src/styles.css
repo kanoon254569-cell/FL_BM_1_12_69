@@ -85,7 +85,8 @@ html body div.swal2-container {
   color: #5a5a5a;
 }
 
-.swal2-popup.pm-swal-wide .swal2-input {
+.swal2-popup.pm-swal-wide .swal2-input,
+.swal2-popup.pm-swal-wide .swal2-select {
   width: calc(100% - 16px);
   max-width: none;
   height: 60px;

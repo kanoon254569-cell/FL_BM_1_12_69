@@ -234,35 +234,73 @@ button.back-wh-btn:focus-visible {
   min-width: 0;
 }
 
-.job-title {
-  margin: 0 0 3px 0;
-  font-size: 20px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/*  แถบสีซ้ายบอกสถานะการ์ด: เทา = รอขั้นอื่น (ค่าเริ่มต้น) / น้ำเงิน = ถึงคิวเรากด / เขียว = จบแล้ว */
+.job-card {
+  border-left: 6px solid #c5cad6;
+}
+.job-card--action {
+  border-left-color: #1d4ed8;
+}
+.job-card--done {
+  border-left-color: #16a34a;
 }
 
-.job-title-main {
+.job-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.job-title {
+  margin: 0;
+  font-size: 20px;
   font-weight: 700;
   color: #000;
-}
-
-.job-title-meta {
-  font-weight: 500;
-  font-size: 0.8em;
-  color: #7a7a7a;
-  margin-left: 10px;
-}
-
-.job-desc {
-  margin: 0;
-  font-size: 16px;
-  color: #495057;
-  font-weight: 600;
-  letter-spacing: 0.1px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.job-status-chip {
+  background: #eef0f5;
+  color: #5a6072;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.job-card--action .job-status-chip {
+  background: #eaf0ff;
+  color: #1d4ed8;
+}
+.job-card--done .job-status-chip {
+  background: #e3f7e4;
+  color: #16a34a;
+}
+
+.job-meta {
+  margin: 2px 0 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #7a7a7a;
+}
+
+.job-bags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.job-bag-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.job-bags-empty {
+  color: #9a9a9a;
+  font-size: 14px;
 }
 
 .btn-blue-large {
@@ -549,6 +587,10 @@ button.back-wh-btn:focus-visible {
 .scan-modal-dialog {
   max-width: 640px;
 }
+/*  modal แจ้งเปลี่ยนถุงแตก: กว้างเท่า modal เปลี่ยนของกับ Warehouse ให้ Grade, Lot, Jumbo พอในบรรทัดเดียว */
+.scan-modal-dialog--wide {
+  max-width: 860px;
+}
 
 .scan-modal-content {
   border: none;
@@ -714,9 +756,9 @@ button.back-wh-btn:focus-visible {
   z-index: 10;
 }
 
-.table-header-left { text-align: left; width: 40%; }
-.table-header-center { text-align: center; width: 20%; }
-.table-header-right { text-align: right; width: 40%; }
+.table-header-left { text-align: left; width: 48%; }
+.table-header-center { text-align: center; width: 18%; }
+.table-header-right { text-align: right; width: 34%; }
 
 .table-row {
   border-bottom: 1px solid #eaeaea;
@@ -764,13 +806,31 @@ button.back-wh-btn:focus-visible {
   font-size: 14px;
   padding: 4px 10px;
   border-radius: 999px;
-  margin-right: 8px;
+}
+
+/*  Grade, Lot (+ ป้าย Jumbo) อยู่บรรทัดเดียวกัน */
+.bag-desc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.jumbo-badge {
+  background: #fff4e0;
+  color: #b45309;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
 }
 
 .lot-text {
   color: #5a5a5a;
   font-weight: 500;
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .table-cell-qty {
@@ -779,6 +839,7 @@ button.back-wh-btn:focus-visible {
 
 .bag-qty-badge {
   display: inline-block;
+  white-space: nowrap;
   background: #eafaf0;
   color: #16a34a;
   font-weight: 700;
@@ -797,6 +858,7 @@ button.back-wh-btn:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  white-space: nowrap;
 }
 
 .qty-input {

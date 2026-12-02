@@ -55,7 +55,10 @@
         {{ _allBrokenJobs().length === 0 ? '-- ยังไม่มีรายการแจ้งเปลี่ยนถุงแตก --' : '-- ไม่พบรายการตามเงื่อนไข Status หรือ Date ที่เลือก --' }}
       </div>
 
-      <div class="job-card" *ngFor="let job of filteredBrokenJobs()">
+      <!-- แถบสีซ้าย + chip สถานะ: เขียว = จบแล้ว / น้ำเงิน = ถึงคิวเรากด / เทา = รอขั้นอื่น -->
+      <div class="job-card" *ngFor="let job of filteredBrokenJobs()"
+           [class.job-card--done]="isJobComplete(job)"
+           [class.job-card--action]="!isJobComplete(job) && (canLoadToTruck(job) || canChangeWithWarehouse(job))">
         <div class="card-main">
           <div class="job-row-top">
             <div class="bag-icon-wrapper">
@@ -63,8 +66,20 @@
             </div>
 
             <div class="job-info">
-              <h2 class="job-title"><span class="job-title-main">{{ job.systemNo }}</span><span class="job-title-meta">SM {{ job.sm }} &middot; DO {{ job.do }}</span></h2>
-              <p class="job-desc">{{ bagsSummary(job) }}</p>
+              <div class="job-title-row">
+                <h2 class="job-title">{{ job.systemNo }}</h2>
+                <span class="job-status-chip" *ngIf="job.statusName">{{ job.statusName }}</span>
+              </div>
+              <p class="job-meta">SM {{ job.sm }} &middot; DO {{ job.do }}</p>
+              <div class="job-bags">
+                <span class="job-bags-empty" *ngIf="job.bags.length === 0">-- ไม่มีรายการถุง --</span>
+                <span class="job-bag-item" *ngFor="let b of job.bags">
+                  <span class="grade-badge">{{ b.grade }}</span>
+                  <span class="lot-text">Lot {{ b.lot }}</span>
+                  <span class="bag-qty-badge">{{ b.bag ?? 0 }} ถุง</span>
+                </span>
+                <span class="jumbo-badge" *ngIf="isJumboJob(job)">Jumbo Bag</span>
+              </div>
             </div>
           </div>
 
@@ -103,15 +118,15 @@
                 [class.btn-blue-large--active]="canChangeWithWarehouse(job)"
                 [disabled]="!canChangeWithWarehouse(job)"
                 (click)="onChangeWithWarehouse(job)">
-          <span class="btn-icon-badge"><mat-icon>sync</mat-icon></span>
-          <span>เปลี่ยนของ</span>
+          <span class="btn-icon-badge"><mat-icon>{{ canChangeWithWarehouse(job) ? 'sync' : 'hourglass_empty' }}</mat-icon></span>
+          <span>{{ canChangeWithWarehouse(job) ? 'เปลี่ยนของ' : 'รอดำเนินการ' }}</span>
         </button>
       </div>
     </ng-container>
   </div>
 
   <div class="modal custom-modal-overlay" tabindex="-1" [class.show]="_showModal()">
-    <div class="modal-dialog modal-dialog-centered scan-modal-dialog">
+    <div class="modal-dialog modal-dialog-centered scan-modal-dialog scan-modal-dialog--wide">
       <div class="modal-content scan-modal-content">
         <div class="modal-body scan-modal-body">
           <!-- ช่องรับค่าจากเครื่องสแกน (ซ่อนไว้) — ใช้ร่วมกันทั้งขั้นสแกน Truck/Dock และขั้นสแกนถุง -->
@@ -136,7 +151,7 @@
               <button class="btn-yellow" [class.scanning]="_scanState() === 'table' ? _isScanningBag() : _isScanningDockTruck()"
                       *ngIf="!_manualMode" (click)="onClickScanButton()">
                 <mat-icon>qr_code_scanner</mat-icon>
-                Scan QR Code
+                {{ (_scanState() === 'table' ? _isScanningBag() : _isScanningDockTruck()) ? 'กำลังสแกน...' : 'Scan QR Code' }}
               </button>
             </div>
           </div>
@@ -183,24 +198,29 @@
                   </tr>
                   <tr class="table-row" *ngFor="let bag of _scannedBags(); let i = index">
                     <td class="table-cell-desc">
-                      <span class="grade-badge">{{ bag.grade }}</span>
-                      <span class="lot-text">Lot {{ bag.lot }}</span>
+                      <div class="bag-desc-row">
+                        <span class="grade-badge">{{ bag.grade }}</span>
+                        <span class="lot-text">Lot {{ bag.lot }}</span>
+                        <span class="jumbo-badge" *ngIf="bag.jumboKg">Jumbo {{ bag.jumboKg }} กก./ใบ</span>
+                      </div>
                     </td>
                     <td class="table-cell-qty">
                       <span class="bag-qty-badge" [class.bag-qty-badge--pending]="bag.qty === 'None'">
                         {{ bag.qty === 'None' ? 'ยังไม่ระบุ' : (bag.qty + ' ถุง') }}
                       </span>
                     </td>
-                    <td class="table-cell-actions">
-                      <button class="btn-action-blue" *ngIf="bag.qty === 'None'" (click)="openQtyKeypad(i)">
-                        <mat-icon>add_circle</mat-icon> ใส่จำนวนถุง
-                      </button>
-                      <button class="btn-action-yellow" *ngIf="bag.qty !== 'None'" (click)="openQtyKeypad(i)">
-                        <mat-icon>edit</mat-icon> แก้ไขจำนวนถุง
-                      </button>
-                      <button type="button" class="icon-delete-btn" (click)="removeBag(i)" title="ลบถุงนี้">
-                        <mat-icon>delete</mat-icon>
-                      </button>
+                    <td>
+                      <div class="table-cell-actions">
+                        <button class="btn-action-blue" *ngIf="bag.qty === 'None'" (click)="openQtyKeypad(i)">
+                          <mat-icon>add_circle</mat-icon> ใส่จำนวนถุง
+                        </button>
+                        <button class="btn-action-yellow" *ngIf="bag.qty !== 'None'" (click)="openQtyKeypad(i)">
+                          <mat-icon>edit</mat-icon> แก้ไขจำนวนถุง
+                        </button>
+                        <button type="button" class="icon-delete-btn" (click)="removeBag(i)" title="ลบถุงนี้">
+                          <mat-icon>delete</mat-icon>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -272,7 +292,7 @@
           <div class="wh-scan-actions" *ngIf="!_whManualMode">
             <button type="button" class="wh-scan-qr-btn" [class.scanning]="_whIsScanning()" (click)="onWhScanBtnClick()">
               <mat-icon>qr_code_scanner</mat-icon>
-              กรุณากดปุ่มเพื่อสแกน
+              {{ _whIsScanning() ? 'กำลังสแกน...' : 'กรุณากดปุ่มเพื่อสแกน' }}
             </button>
             <button type="button" class="wh-scan-clear-btn" (click)="onWhClearScan()" title="ล้างรายการถุงที่สแกน">X</button>
           </div>
@@ -321,7 +341,7 @@
               </mat-slide-toggle>
               <button class="btn-yellow" [class.scanning]="_loadIsScanning()" *ngIf="!_loadManualMode" (click)="onLoadScanBtnClick()">
                 <mat-icon>qr_code_scanner</mat-icon>
-                Scan QR Code
+                {{ _loadIsScanning() ? 'กำลังสแกน...' : 'Scan QR Code' }}
               </button>
             </div>
           </div>

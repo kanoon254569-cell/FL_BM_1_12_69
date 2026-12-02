@@ -20,7 +20,7 @@
     <div class="menu-grid">
       <button
         class="menu-card"
-        *ngFor="let item of menuItems"
+        *ngFor="let item of menuItems()"
         [class.menu-card-disabled]="!item.isAvailable"
         (click)="onSelectMenu(item.title)"
         type="button"

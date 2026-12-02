@@ -29,7 +29,7 @@
     </div>
 
     <button type="button" class="fl-scan-button" [class.scanning]="_isScanning" (click)="onClickScanButton()">
-      Press to scan
+      {{ _isScanning ? 'Scanning…' : 'Press to scan' }}
     </button>
 
     <!-- Manual Mode: เพิ่มช่องพิมพ์เองต่อท้ายด้านล่างปุ่มสแกน -->

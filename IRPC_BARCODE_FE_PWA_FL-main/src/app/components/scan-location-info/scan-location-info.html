@@ -105,7 +105,7 @@
                 <div class="scan-actions">
                   <button type="button" class="scan-qr-button" [class.scanning]="_isScanning()" (click)="onClickScanButton()">
                     <img src="assets/images/qr-code.png" alt="qr-code-icon">
-                    แตะเพื่อสแกน
+                    {{ _isScanning() ? 'พร้อมสแกน...' : 'แตะเพื่อสแกน' }}
                   </button>
                 </div>
               } @else {

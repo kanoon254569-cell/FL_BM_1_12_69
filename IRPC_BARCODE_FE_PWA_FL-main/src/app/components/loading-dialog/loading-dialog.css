@@ -21,13 +21,6 @@
   font-weight: 500;
 }
 
-.loading-message {
-  color: #475569;
-  margin: 8px 0 0;
-  font-size: 18px;
-  font-weight: 400;
-}
-
 .loader {
         width: 48px;
         height: 48px;

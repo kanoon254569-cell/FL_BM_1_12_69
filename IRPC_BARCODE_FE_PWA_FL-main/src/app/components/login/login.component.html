@@ -95,7 +95,7 @@
                 <div class="login-submit">
                     <button type="button" (click)="onClickQrScanButton()" class="submit-btn"
                         [class.scanning]="_isQrScanning">
-                        กดปุ่มเพื่อสแกน
+                        {{ _isQrScanning ? 'กำลังสแกน…' : 'กดปุ่มเพื่อสแกน' }}
                     </button>
                 </div>
             </div>
@@ -103,7 +103,7 @@
             <!-- Login Footer -->
             <div class="footer">
                 <!-- V-19.0.0 UAT 22/10/2026 -->
-                20261125 v1.0
+                20261201 v1.0
             </div>
         </div>
     </div>
